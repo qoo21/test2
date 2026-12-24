@@ -2,6 +2,7 @@
 import { lastLE } from './util.js';
 
 export const TPB = 1920; // 1拍(4分音符)あたりの tick 数
+const gcd = (a, b) => (b ? gcd(b, a % b) : a || 1);
 
 export class Timing {
   constructor(t = {}) {
@@ -57,8 +58,9 @@ export class Timing {
     const p = this.pos(t), f = p.r / p.sig.beat;
     let s = `${p.m + 1}小節 ${p.b + 1}拍`;
     if (f > 1e-6) {
-      for (const d of [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 5, 7, 64]) { const n = f * d; if (Math.abs(n - Math.round(n)) < 0.004) return s + ` +${Math.round(n)}/${d}`; }
-      s += ` +${f.toFixed(3)}`;
+      const r = Math.round(p.r), g = gcd(r, Math.round(p.sig.beat)), d = Math.round(p.sig.beat) / g; if (d <= 480) return s + ` +${r / g}/${d}`;
+      for (const q of [5, 7, 9, 11, 13]) { const n = f * q; if (Math.abs(n - Math.round(n)) < 0.004) return s + ` +${Math.round(n)}/${q}`; }
+      s += ` +${r}tick`;
     }
     return s;
   }

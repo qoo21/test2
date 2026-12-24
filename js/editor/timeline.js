@@ -2,17 +2,23 @@
 import { clamp, ease, inkOn, mixHex } from '../core/util.js';
 import { TPB } from '../core/timing.js';
 import { endTick, pathAt } from '../game/compile.js';
-import { BPM, SIG } from './core.js';
+import { BPM, SIG, ZOOM } from './core.js';
 
-const DAY = { bg: '#ffffff', lane: '#ffffff', out: '#f2f2f4', line: '#00b4f0', text: '#000000', sub: '#5b5b66', play: '#ff3b1f', sel: '#000000', wave: '#00b4f0' }, NIGHT = { bg: '#0c0e13', lane: '#12151c', out: '#0c0e13', line: '#2a7fa3', text: '#ffffff', sub: '#a3a7b3', play: '#ff5a3d', sel: '#ffffff', wave: '#1d6f93' };
-const FONT = '"LINE Seed JP","Hiragino Sans","Noto Sans JP",sans-serif';
+/** 紙面の色。画面のデザインに合わせて差し替えられる。 */
+export const PAPER = { lane: '#0b1232', out: '#060a1c', line: '#4d62b8', text: '#ffffff', sub: '#a4afdb', play: '#ff4f93', sel: '#ffffff', acc: '#ffd21f', wave: '#2f6fd0', font: 'system-ui,sans-serif' };
+/** 刻み線の色。約分した分母ごとに変えて、何分音符の線かを見分けられるようにする。 */
+const TINT = { 2: '#5ab4ff', 3: '#c98aff', 4: '#ffd84d', 6: '#ff86c4', 8: '#ff9d57', 12: '#4fe0c8', 16: '#8bee7a', 24: '#e79bff', 32: '#ffc27d', 48: '#8fd2ff', 5: '#ff7d7d', 7: '#7dffd2' };
+const EVC = { [BPM]: '#e9edf8', [SIG]: '#8f9ab5' };
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** 線が細かすぎるときに、見える間隔になる約数へ落とす。 */
+const thin = (snap, px, min) => { if (px / snap >= min) return snap; for (let d = Math.min(snap, Math.floor(px / min)); d > 1; d--) if (snap % d === 0) return d; return 1; };
 
 export class Timeline {
-  constructor(cv, core, o) { this.cv = cv; this.c = core; this.o = o; this.ps = new Map(); this.act = null; this.hover = null; this.peaks = null; this.touch = o.touch; this.need = true; this.off = []; this.cacheE = new Map(); this.bind(); this.un = core.on(() => { this.need = true; }); }
+  constructor(cv, core, o) { this.cv = cv; this.c = core; this.o = o; this.ps = new Map(); this.act = null; this.hover = null; this.peaks = null; this.touch = o.touch; this.need = true; this.off = []; this.fr = []; this.bind(); this.un = core.on(() => { this.need = true; }); }
   dispose() { this.off.forEach((f) => f()); this.un(); }
   size() {
     const r = this.cv.getBoundingClientRect(), d = Math.min(2.5, devicePixelRatio || 1), w = Math.max(10, r.width), h = Math.max(10, r.height); this.rc = r; if (this.w !== w || this.h !== h || this.d !== d) { this.w = w; this.h = h; this.d = d; this.cv.width = Math.round(w * d); this.cv.height = Math.round(h * d); this.need = true; }
-    const small = w < 620; this.gut = small ? 34 : 56; this.mini = small ? 24 : 34; this.evw = this.c.tool === 'event' || !small ? clamp(w * 0.26, 96, 170) : 26; const free = w - this.gut - this.mini - this.evw; this.lw = small ? free : Math.min(free, Math.max(380, Math.min(720, this.c.lanes * 52))); this.lx = this.gut + (small ? 0 : (free - this.lw) / 2); this.ex = this.lx + this.lw; if (!small) this.ex = Math.min(this.ex, w - this.mini - this.evw); this.base = h - (this.pad ?? (small ? 64 : 90)); this.nh = small ? 13 : 12;
+    const small = w < 620; this.gut = small ? 38 : 60; this.mini = small ? 24 : 34; this.evw = this.c.tool === 'event' || !small ? clamp(w * 0.26, 96, 170) : 26; const free = w - this.gut - this.mini - this.evw; this.lw = small ? free : Math.min(free, Math.max(380, Math.min(720, this.c.lanes * 52))); this.lx = this.gut + (small ? 0 : (free - this.lw) / 2); this.ex = this.lx + this.lw; if (!small) this.ex = Math.min(this.ex, w - this.mini - this.evw); this.base = h - (this.pad ?? (small ? 64 : 90)); this.nh = small ? 13 : 12;
   }
   get ppt() { return (this.c.zoom * 92) / TPB; }
   y(t) { return this.base - (t - this.c.view) * this.ppt; }
@@ -25,74 +31,115 @@ export class Timeline {
   // ---- 描画 ----
   draw() {
     this.size(); if (!this.need && !this.c.playing && !this.act) return; this.need = false;
-    const g = this.cv.getContext('2d'), c = this.c, { w, h, d } = this, K = this.o.night?.() ? NIGHT : DAY, st = c.spec.stage; this.K = K; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = K.out; g.fillRect(0, 0, w, h); g.fillStyle = K.lane; g.fillRect(this.lx, 0, this.lw, h);
-    const t0 = this.t(h), t1 = this.t(0);
-    if (this.peaks && this.o.wave?.()) { g.fillStyle = K.wave; g.globalAlpha = 0.24; const cx = this.lx + this.lw / 2, P = this.peaks; g.beginPath(); let a = 0; for (let y = 0; y <= h; y += 2) { const tk = this.t(y), s = (tk < 0 ? tk * c.timing.bpms[0].k : c.timing.sec(tk)) + c.chart.offset, v = s < 0 ? 0 : P[Math.floor(s * 100)] || 0; a = v * this.lw * 0.48; g.rect(cx - a, y, a * 2, 2); } g.fill(); g.globalAlpha = 1; }
-    // 刻み線・拍線
-    const beatPx = TPB * this.ppt; if (c.snap > 1 && beatPx / c.snap > 5) { g.strokeStyle = K.line; g.globalAlpha = 0.22; g.lineWidth = 1; g.beginPath(); for (const L of c.timing.lines(Math.max(0, t0 - TPB), t1)) { const st2 = TPB / c.snap; for (let k = 1; k * st2 < c.timing.sigAt(L.t).beat - 1; k++) { const y = Math.round(this.y(L.t + k * st2)) + 0.5; g.moveTo(this.lx, y); g.lineTo(this.lx + this.lw, y); } } g.stroke(); }
-    g.globalAlpha = 1; g.font = `700 ${this.gut < 40 ? 13 : 15}px ${FONT}`; g.textAlign = 'right'; g.textBaseline = 'middle';
-    for (const L of c.timing.lines(Math.max(0, t0 - 10), t1)) { const y = Math.round(this.y(L.t)) + 0.5; g.strokeStyle = K.line; g.globalAlpha = L.measure ? 1 : 0.5; g.lineWidth = L.measure ? 2 : 1; if (!L.measure && beatPx < 7) continue; g.beginPath(); g.moveTo(this.lx - (L.measure ? 8 : 0), y); g.lineTo(this.ex + this.evw, y); g.stroke(); g.globalAlpha = 1; if (L.measure && beatPx * 4 > 14) { g.fillStyle = K.text; g.fillText(String(L.m + 1), this.lx - 10 < 24 ? 26 : this.lx - 11, y - 1); } }
+    const g = this.cv.getContext('2d'), c = this.c, { w, h, d } = this, K = PAPER, st = c.spec.stage; this.K = K; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = K.out; g.fillRect(0, 0, w, h); g.fillStyle = K.lane; g.fillRect(this.lx, 0, this.lw, h);
+    const t0 = this.t(h), t1 = this.t(0), px = TPB * this.ppt, pad = 34 / this.ppt;
+    if (st.colors.length && c.lanes <= 10) { st.colors.forEach((q, i) => { if (!q || q === '#ffffff') return; g.fillStyle = q; g.globalAlpha = 0.09; g.fillRect(this.x(i), 0, this.x(i + 1) - this.x(i), h); }); g.globalAlpha = 1; }
+    if (this.peaks && this.o.wave?.()) { g.fillStyle = K.wave; g.globalAlpha = 0.34; const cx = this.lx + this.lw / 2, P = this.peaks; g.beginPath(); let a = 0; for (let y = 0; y <= h; y += 2) { const tk = this.t(y), s = (tk < 0 ? tk * c.timing.bpms[0].k : c.timing.sec(tk)) + c.chart.offset, v = s < 0 ? 0 : P[Math.floor(s * 100)] || 0; a = v * this.lw * 0.48; g.rect(cx - a, y, a * 2, 2); } g.fill(); g.globalAlpha = 1; }
+    this.grid(g, t0, t1, px);
     // レーン
-    g.strokeStyle = K.line; for (let i = 0; i <= c.lanes; i++) { const x = Math.round(this.x(i)) + 0.5, e = i === 0 || i === c.lanes, m = st.div > 0 && i % st.div === 0; g.globalAlpha = e ? 1 : m ? 0.5 : 0.18; g.lineWidth = e ? 2 : 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } g.globalAlpha = 1;
-    if (st.colors.length && c.lanes <= 10) { st.colors.forEach((q, i) => { if (!q || q === '#ffffff') return; g.fillStyle = q; g.globalAlpha = 0.07; g.fillRect(this.x(i), 0, this.x(i + 1) - this.x(i), h); }); g.globalAlpha = 1; }
+    g.strokeStyle = K.line; for (let i = 0; i <= c.lanes; i++) { const x = Math.round(this.x(i)) + 0.5, e = i === 0 || i === c.lanes, m = st.div > 0 && i % st.div === 0; g.globalAlpha = e ? 1 : m ? 0.55 : 0.24; g.lineWidth = e ? 2 : 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } g.globalAlpha = 1;
     this.sims(g, t0, t1);
     // ノーツ
-    const vis = c.chart.notes.filter((n) => n.t <= t1 + TPB && endTick(n) >= t0 - TPB), drag = this.act?.kind === 'move' ? this.act : null;
-    for (const pass of [0, 1]) for (const n of vis) { const on = (n.n || 0) === c.line; if ((pass === 0) === on) continue; if (drag && c.sel.has(n.i)) continue; this.note(g, n, on ? ((n.y || 0) === c.layer || c.chart.layers.length < 2 ? 1 : 0.55) : 0.16, c.sel.has(n.i)); }
-    if (drag) for (const n of drag.prev) this.note(g, n, 0.9, true);
-    if (this.act?.ghost) this.note(g, this.act.ghost, 0.85, false, true); else if (this.hover?.ghost) this.note(g, this.hover.ghost, 0.4, false);
+    const A = this.act, drag = A?.kind === 'move' ? A : null, rl = A?.kind === 'relay' ? A : !A && c.tool === 'relay' ? this.hover?.relay : null, vis = c.chart.notes.filter((n) => n.t <= t1 + pad && endTick(n) >= t0 - pad);
+    for (const pass of [0, 1]) for (const n of vis) { const on = (n.n || 0) === c.line; if ((pass === 0) === on || (drag && !drag.copy && c.sel.has(n.i)) || rl?.note?.i === n.i) continue; this.note(g, n, on ? ((n.y || 0) === c.layer || c.chart.layers.length < 2 ? 1 : 0.5) : 0.15, c.sel.has(n.i)); }
+    if (drag) for (const n of drag.prev) this.note(g, n, 0.95, true);
+    if (rl?.note) { this.note(g, rl.note, 1, true); const q = this.at(rl.note, rl.i); this.mark(g, { ...this.box(q), n: rl.note, i: rl.i }, true, false); }
+    if (A?.ghost) this.note(g, A.ghost, 0.9, false, true); else if (this.hover?.ghost) this.note(g, this.hover.ghost, 0.42, false);
+    this.fr = rl || A?.kind === 'put' || A?.kind === 'box' ? [] : this.frames(drag ? drag.prev : null); this.whole = null; this.marks(g);
     this.events(g, t0, t1);
-    // 録音中のノーツ
-    if (this.o.live) for (const n of this.o.live()) this.note(g, n, 0.9, false);
-    if (this.act?.box) { const b = this.act.box; g.strokeStyle = K.sel; g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeRect(Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.abs(b[2] - b[0]), Math.abs(b[3] - b[1])); g.setLineDash([]); }
+    if (this.o.live) for (const n of this.o.live()) this.note(g, n, 0.9, false); // 録音中のノーツ
+    if (A?.box) { const b = A.box; g.fillStyle = K.acc; g.globalAlpha = 0.12; g.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); g.globalAlpha = 1; g.strokeStyle = K.acc; g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeRect(Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.abs(b[2] - b[0]), Math.abs(b[3] - b[1])); g.setLineDash([]); }
     // 再生位置
-    const py = this.y(c.cursor); if (py > -10 && py < h + 10) { g.fillStyle = K.play; g.fillRect(this.lx - 6, py - 1.25, this.ex + this.evw - this.lx + 6, 2.5); g.beginPath(); g.moveTo(this.lx - 7, py - 8); g.lineTo(this.lx + 4, py); g.lineTo(this.lx - 7, py + 8); g.fill(); }
-    this.minimap(g); if (this.act?.tip) this.tip(g, this.act.tip, this.act.tx, this.act.ty);
+    const py = this.y(c.cursor); if (py > -10 && py < h + 10) { g.fillStyle = K.play; g.fillRect(this.lx - 6, py - 1.25, this.ex + this.evw - this.lx + 6, 2.5); g.beginPath(); g.moveTo(this.lx - 8, py - 9); g.lineTo(this.lx + 5, py); g.lineTo(this.lx - 8, py + 9); g.fill(); }
+    this.minimap(g); if (A?.tip) this.tip(g, A.tip, A.tx, A.ty);
+  }
+  /** 拍線・小節線・刻み線と、左の位置の文字。 */
+  grid(g, t0, t1, px) {
+    const c = this.c, K = this.K, x0 = this.lx, x1 = this.lx + this.lw, div = (this.div = c.snap > 1 ? thin(c.snap, px, this.touch ? 7 : 5.5) : 1), L = c.timing.lines(Math.max(0, t0 - TPB * 2), t1);
+    if (div > 1) {
+      const st = TPB / div, by = new Map(); for (const b of L) { const len = c.timing.sigAt(b.t).beat; for (let k = Math.max(1, Math.floor((t0 - b.t) / st)); k * st < len - 0.5; k++) { const t = b.t + k * st; if (t > t1) break; const q = div / gcd(k, div); let P = by.get(q); if (!P) by.set(q, (P = [])); P.push(Math.round(this.y(t)) + 0.5); } }
+      g.lineWidth = 1; for (const [q, P] of by) { g.strokeStyle = TINT[q] || K.line; g.globalAlpha = q <= 4 ? 0.5 : q <= 16 ? 0.38 : q <= 48 ? 0.32 : 0.55; g.beginPath(); for (const y of P) { g.moveTo(x0, y); g.lineTo(x1, y); } g.stroke(); }
+      // 大きく拡大したときは、拍の中の位置も分数で出す
+      const lab = thin(c.snap, px, 46); if (lab > 1 && px > 150) { const s2 = TPB / lab; g.font = `700 12px ${K.font}`; g.textAlign = 'right'; g.textBaseline = 'middle'; for (const b of L) { const len = c.timing.sigAt(b.t).beat; for (let k = Math.max(1, Math.floor((t0 - b.t) / s2)); k * s2 < len - 0.5; k++) { const t = b.t + k * s2; if (t > t1) break; const a = gcd(k, lab); if (lab / a > 96) continue; g.fillStyle = TINT[lab / a] || K.sub; g.globalAlpha = 0.95; g.fillText(`${k / a}/${lab / a}`, x0 - 6, this.y(t)); } } }
+    }
+    g.globalAlpha = 1; g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (const b of L) { if (b.t < t0 - 10) continue; const y = Math.round(this.y(b.t)) + 0.5; if (!b.measure && px < 7) continue; g.strokeStyle = b.measure ? K.text : K.line; g.globalAlpha = b.measure ? 0.85 : 0.8; g.lineWidth = b.measure ? 2 : 1; g.beginPath(); g.moveTo(x0 - (b.measure ? 8 : 0), y); g.lineTo(b.measure ? this.ex + this.evw : x1, y); g.stroke(); g.globalAlpha = 1; if (b.measure && px * 4 > 14) { g.font = `700 ${this.gut < 40 ? 14 : 16}px ${K.font}`; g.fillStyle = K.text; g.fillText(String(b.m + 1), x0 - 10, y - 1); } else if (px > 60) { g.font = `500 12px ${K.font}`; g.fillStyle = K.sub; g.fillText('.' + (c.timing.pos(b.t).b + 1), x0 - 6, y); } }
   }
   color(n) { const l = this.c.def(n.k).look; if (l.laneColor) { const q = this.c.spec.stage.colors[Math.floor(n.x)]; if (q) return q; } return l.color; }
   note(g, n, al, sel, big) {
-    const c = this.c, K = this.K, d = c.def(n.k), col = this.color(n), dark = this.o.night?.(), fill = col === '#ffffff' && !dark ? '#ffffff' : col, line = dark ? '#ffffff' : '#000000'; g.globalAlpha = al; const nh = this.nh * (big ? 1.15 : 1);
+    const c = this.c, K = this.K, d = c.def(n.k), fill = this.color(n), dark = '#05070e', nh = this.nh * (big ? 1.15 : 1); g.globalAlpha = al;
     if (n.p) {
-      const L = [], R = []; let a = { t: n.t, x: n.x, w: n.w, e: n.e }; const k0 = d.look.body.w ?? 1; const put = (t, x, w) => { const m = x + w / 2, q = (w / 2) * k0; L.push([this.x(m - q), this.y(t)]); R.push([this.x(m + q), this.y(t)]); }; put(n.t, n.x, n.w);
-      for (const b of n.p) { const e = a.e || 'linear', st = e === 'linear' || (a.x === b.x && a.w === b.w) ? 1 : 14; if (e === 'hold') { put(b.t, a.x, a.w); put(b.t, b.x, b.w); } else for (let i = 1; i <= st; i++) { const r = ease(e, i / st); put(a.t + ((b.t - a.t) * i) / st, a.x + (b.x - a.x) * r, a.w + (b.w - a.w) * r); } a = b; }
-      g.beginPath(); L.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); for (let i = R.length - 1; i >= 0; i--) g.lineTo(R[i][0], R[i][1]); g.closePath(); g.fillStyle = d.look.body.color || (fill === '#ffffff' ? '#c9c9d0' : fill); g.globalAlpha = al * 0.42; g.fill(); g.globalAlpha = al; g.strokeStyle = sel ? K.sel : d.look.body.color || (fill === '#ffffff' ? '#8a8f99' : fill); g.lineWidth = sel ? 2 : 1; g.stroke();
-      n.p.forEach((q, i) => { const end = i === n.p.length - 1, y = this.y(q.t); if (end) { if (d.tail === 'none') return; this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff3d9a' : fill, line, sel, 1.5); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.9, -90, '#ff3d9a'); } else { const x = this.x(q.x + q.w / 2), r = nh * 0.42; g.fillStyle = q.k === 'shape' ? K.lane : fill; g.strokeStyle = line; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill(); g.stroke(); } });
+      const L = [], R = [], bc = d.look.body.color || fill, k0 = d.look.body.w ?? 1, put = (t, x, w) => { const m = x + w / 2, q = (w / 2) * k0, y = this.y(t); L.push([this.x(m - q), y]); R.push([this.x(m + q), y]); }; let a = { t: n.t, x: n.x, w: n.w, e: n.e }; put(n.t, n.x, n.w);
+      for (const b of n.p) { if (b.k === 'on') continue; const e = a.e || 'linear', st = e === 'linear' || (a.x === b.x && a.w === b.w) ? 1 : 16; if (e === 'hold') { put(b.t, a.x, a.w); put(b.t, b.x, b.w); } else for (let i = 1; i <= st; i++) { const r = ease(e, i / st); put(a.t + ((b.t - a.t) * i) / st, a.x + (b.x - a.x) * r, a.w + (b.w - a.w) * r); } a = b; }
+      g.beginPath(); L.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); for (let i = R.length - 1; i >= 0; i--) g.lineTo(R[i][0], R[i][1]); g.closePath(); g.fillStyle = bc; g.globalAlpha = al * 0.4; g.fill(); g.globalAlpha = al; g.strokeStyle = sel ? K.sel : bc; g.lineWidth = sel ? 2 : 1; g.stroke();
+      n.p.forEach((q, i) => { const end = i === n.p.length - 1, y = this.y(q.t); if (end) { if (d.tail === 'none') return; this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff4f93' : fill, dark, sel); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.9, -90, '#ff4f93'); } else this.dot(g, this.at(n, i), q.k, y, nh, fill); });
     }
-    if (d.trig === 'none' && !n.p) { this.bar(g, n.x, n.w, this.y(n.t), nh * 0.4, fill, line, sel); } else if (d.trig !== 'none' || n.p) {
-      const y = this.y(n.t), thin = d.trig === 'touch' ? 0.62 : 1; this.bar(g, n.x, n.w, y, nh * thin, fill, line, sel, 2, d.look.color2); const cx = this.x(n.x + n.w / 2);
-      if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, typeof n.v?.dir === 'number' ? n.v.dir : { up: -90, down: 90, left: 180, right: 0 }[d.dir] ?? -90, col); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, line);
+    if (d.trig === 'none' && !n.p) this.bar(g, n.x, n.w, this.y(n.t), nh * 0.4, fill, dark, sel); else {
+      const y = this.y(n.t), cx = this.x(n.x + n.w / 2); this.bar(g, n.x, n.w, y, nh * (d.trig === 'touch' ? 0.62 : 1), fill, dark, sel, d.look.color2);
+      if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, typeof n.v?.dir === 'number' ? n.v.dir : { up: -90, down: 90, left: 180, right: 0 }[d.dir] ?? -90, fill); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, '#fff');
     }
-    if (n.v?.speed !== undefined && al > 0.3) { g.font = `700 13px ${FONT}`; g.textAlign = 'left'; g.fillStyle = K.text; g.fillText('×' + n.v.speed, this.x(n.x + n.w) + 3, this.y(n.t)); } g.globalAlpha = 1;
+    if (n.v?.speed !== undefined && al > 0.3) { g.font = `700 13px ${K.font}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = K.text; g.fillText('×' + n.v.speed, this.x(n.x + n.w) + 3, this.y(n.t)); } g.globalAlpha = 1;
   }
-  bar(g, x, w, y, h, fill, line, sel, r = 2, c2) { const a = this.x(x) + 1, b = this.x(x + w) - 1; g.fillStyle = fill; g.beginPath(); g.roundRect(a, y - h / 2, Math.max(3, b - a), h, r); g.fill(); if (c2) { g.fillStyle = c2; g.fillRect(a + 1, y, Math.max(1, b - a - 2), h / 2 - 1); } g.strokeStyle = sel ? this.K.sel : line; g.lineWidth = sel ? 3 : 1; g.stroke(); if (sel) { g.strokeStyle = '#ffe500'; g.lineWidth = 1.2; g.stroke(); } }
+  /** 中継点。見える=ひし形、見えない=点線のひし形、曲げ=小さい丸、乗せる=ひし形に横線。 */
+  dot(g, q, k, y, nh, fill) {
+    const x = this.x(q.x + q.w / 2), r = nh * 0.5; g.lineWidth = 1.6; g.strokeStyle = '#fff'; g.beginPath(); if (k === 'shape') { g.arc(x, y, r * 0.62, 0, 7); g.fillStyle = '#05070e'; g.fill(); g.stroke(); return; }
+    g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); if (k === 'hide') { g.setLineDash([2.5, 2]); g.stroke(); g.setLineDash([]); return; } g.fillStyle = k === 'on' ? '#fff' : fill; g.fill(); g.stroke(); if (k === 'on') { g.beginPath(); g.moveTo(this.x(q.x) + 2, y); g.lineTo(x - r, y); g.moveTo(x + r, y); g.lineTo(this.x(q.x + q.w) - 2, y); g.stroke(); }
+  }
+  bar(g, x, w, y, h, fill, line, sel, c2) { const a = this.x(x) + 1, b = this.x(x + w) - 1, W = Math.max(3, b - a); g.fillStyle = fill; g.beginPath(); g.roundRect(a, y - h / 2, W, h, 2.5); g.fill(); if (c2) { g.fillStyle = c2; g.fillRect(a + 1, y, Math.max(1, W - 2), h / 2 - 1); } if (h > 7) { g.fillStyle = '#ffffffb0'; g.fillRect(a + 3, y - h / 2 + 1.5, Math.max(1, W - 6), 1.6); } g.strokeStyle = sel ? this.K.sel : line; g.lineWidth = sel ? 2.4 : 1; g.beginPath(); g.roundRect(a, y - h / 2, W, h, 2.5); g.stroke(); }
   arrow(g, x, y, deg, col) { const r = this.nh * 0.5; g.save(); g.translate(x, y); g.rotate(((deg + 90) * Math.PI) / 180); g.strokeStyle = col; g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(-r, r * 0.6); g.lineTo(0, -r * 0.5); g.lineTo(r, r * 0.6); g.stroke(); g.restore(); }
-  sims(g, t0, t1) { const N = this.c.chart.notes; g.strokeStyle = this.K.text; g.globalAlpha = 0.35; g.lineWidth = 1.5; for (let i = 0; i < N.length; i++) { if (N[i].t < t0 || N[i].t > t1) continue; let j = i; while (j + 1 < N.length && N[j + 1].t === N[i].t && (N[j + 1].n || 0) === (N[i].n || 0)) j++; if (j > i && (N[i].n || 0) === this.c.line) { const y = this.y(N[i].t); g.beginPath(); g.moveTo(this.x(N[i].x + N[i].w / 2), y); g.lineTo(this.x(N[j].x + N[j].w / 2), y); g.stroke(); } i = j; } g.globalAlpha = 1; }
+  sims(g, t0, t1) { const N = this.c.chart.notes; g.strokeStyle = this.K.text; g.globalAlpha = 0.45; g.lineWidth = 1.5; for (let i = 0; i < N.length; i++) { if (N[i].t < t0 || N[i].t > t1) continue; let j = i; while (j + 1 < N.length && N[j + 1].t === N[i].t && (N[j + 1].n || 0) === (N[i].n || 0)) j++; if (j > i && (N[i].n || 0) === this.c.line) { const y = this.y(N[i].t); g.beginPath(); g.moveTo(this.x(N[i].x + N[i].w / 2), y); g.lineTo(this.x(N[j].x + N[j].w / 2), y); g.stroke(); } i = j; } g.globalAlpha = 1; }
+
+  // ---- 選んだノーツの枠 ----
+  /** 点の今の位置と幅。線に乗せた点は、線の形から求める。 */
+  at(n, i) { const q = i < 0 ? n : n.p[i]; if (q.k !== 'on') return q; const a = pathAt(n, q.t); return { ...q, x: a.x, w: a.w }; }
+  /** 枠の大きさ。中央=動かす、左右の外側=幅を変えるつまみ。狭いノーツでも、つまみ同士がくっつかないようにする。 */
+  box(q, gap = 1e9, many = false) { const t = this.touch, gw = many ? (t ? 22 : 12) : t ? 32 : 18, H = clamp(gap * 0.94, t ? 26 : 20, t ? 58 : 36), a = this.x(q.x), b = this.x(q.x + q.w), m = (a + b) / 2, hw = Math.max((b - a) / 2 + 3, many ? 8 : t ? 23 : 10); return { x0: m - hw, x1: m + hw, y: this.y(q.t), hh: H / 2, gw }; }
+  frames(list) {
+    const c = this.c; if (c.tool === 'erase' || c.tool === 'event' || c.fresh || !c.sel.size || c.sel.size > 80 || c.playing) return []; const S = (list || c.selected()).filter((n) => (n.n || 0) === c.line), one = S.length === 1, out = [];
+    for (const n of S) { const P = [-1, ...(one && n.p ? n.p.map((_, i) => i) : [])], Y = P.map((i) => this.y((i < 0 ? n : n.p[i]).t)); P.forEach((i, j) => { if (Y[j] < -70 || Y[j] > this.h + 70) return; const gap = Math.min(j ? Math.abs(Y[j - 1] - Y[j]) : 1e9, j < P.length - 1 ? Math.abs(Y[j + 1] - Y[j]) : 1e9); out.push({ n, i, ...this.box(this.at(n, i), gap, !one) }); }); }
+    return out;
+  }
+  marks(g) {
+    const F = this.fr, c = this.c, K = this.K; if (!F.length) return; const one = c.sel.size === 1, hv = this.hover?.fh; for (const f of F) this.mark(g, f, !one || F.length === 1 || !c.pt || (c.pt.id === f.n.i && c.pt.i === f.i), hv && hv.f && hv.f.i === f.i && hv.f.n.i === f.n.i ? hv.k : null);
+    const n = one && F[0].n; if (n?.p) { // 全体を動かすつまみ
+      const a = clamp(n.t, this.t(this.h - 40), this.t(40)), b = clamp(endTick(n), this.t(this.h - 40), this.t(40)); let t = (a + b) / 2; const near = F.map((f) => Math.abs(f.y - this.y(t))).sort((p, q) => p - q)[0], q = pathAt(n, t), r = this.touch ? 23 : 15, y = this.y(t); let x = this.x(q.x + q.w) + (this.touch ? 34 : 30) + (near < 40 ? F[0].gw + 6 : 0); if (x + r > this.ex + this.evw - 4) x = this.x(q.x) - (this.touch ? 34 : 30) - (near < 40 ? F[0].gw + 6 : 0); x = clamp(x, r + 2, this.w - this.mini - r - 2);
+      this.whole = { x, y, r, n }; g.strokeStyle = K.acc; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(this.x(q.x + q.w / 2), y); g.lineTo(x, y); g.stroke(); g.setLineDash([]); g.fillStyle = hv?.k === 'all' ? '#fff' : K.acc; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#05070e'; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round'; const s = r * 0.56, h = r * 0.2; g.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x, y); g.lineTo(x + dx * s, y + dy * s); g.moveTo(x + dx * s - dx * h - dy * h, y + dy * s - dy * h - dx * h); g.lineTo(x + dx * s, y + dy * s); g.lineTo(x + dx * s - dx * h + dy * h, y + dy * s - dy * h + dx * h); } g.stroke(); g.lineCap = 'butt';
+    }
+  }
+  mark(g, f, on, hot) {
+    const K = this.K, { x0, x1, y, hh, gw } = f; g.fillStyle = K.acc; g.globalAlpha = on ? 0.2 : 0.1; g.beginPath(); g.roundRect(x0 - gw, y - hh, x1 - x0 + gw * 2, hh * 2, 6); g.fill(); g.globalAlpha = on ? 1 : 0.6; g.strokeStyle = K.acc; g.lineWidth = on ? 2.2 : 1.4; g.stroke();
+    for (const [s, x] of [['L', x0 - gw], ['R', x1]]) { g.fillStyle = hot === s ? '#fff' : K.acc; g.globalAlpha = on || hot === s ? 1 : 0.55; g.beginPath(); g.roundRect(x, y - hh, gw, hh * 2, s === 'L' ? [6, 0, 0, 6] : [0, 6, 6, 0]); g.fill(); g.globalAlpha = 1; g.strokeStyle = '#05070e'; g.lineWidth = 2; const m = x + gw / 2, k = Math.min(7, hh * 0.42), a = s === 'L' ? -1 : 1, q = Math.min(4, gw * 0.18); g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(m - a * q, y - k); g.lineTo(m + a * q, y); g.lineTo(m - a * q, y + k); g.stroke(); g.lineCap = 'butt'; } g.globalAlpha = 1;
+  }
+  frameHit(x, y) {
+    const w = this.whole; if (w && Math.hypot(x - w.x, y - w.y) < w.r + 5) return { k: 'all', n: w.n }; let best = null, bd = 1e9; for (const f of this.fr) { const dy = Math.abs(y - f.y); if (dy > f.hh + 1 || x < f.x0 - f.gw - 3 || x > f.x1 + f.gw + 3) continue; const k = x < f.x0 ? 'L' : x > f.x1 ? 'R' : 'C', s = dy + (k === 'C' ? 0 : 5) + (this.c.pt && this.c.pt.i === f.i && this.c.pt.id === f.n.i ? -4 : 0); if (s < bd) { bd = s; best = { k, f, n: f.n, i: f.i, dy }; } } return best;
+  }
+
   events(g, t0, t1) {
-    const c = this.c, K = this.K, X = this.ex + 4, W = this.evw - 8, small = this.evw < 60; g.textAlign = 'left'; g.font = `700 13px ${FONT}`; const slots = []; this.evBox = [];
+    const c = this.c, K = this.K, X = this.ex + 4, W = this.evw - 8, small = this.evw < 60; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `700 13px ${K.font}`; const slots = []; this.evBox = [];
     for (const e of c.allEvents()) {
-      if (e.t > t1 + 10 || e.t + e.l < t0 - TPB) continue; const d = c.evDef(e.k), col = e.k === BPM ? '#000000' : e.k === SIG ? '#5b5b66' : d?.color || '#8a8f99', y = this.y(e.t), H = small ? 16 : 22; let s = 0; while (slots[s] !== undefined && slots[s] < y + H + 1 && slots[s] > -1e8 && Math.abs(slots[s] - y) < H) s++; slots[s] = y;
+      if (e.t > t1 + 30 / this.ppt || e.t + e.l < t0 - 30 / this.ppt) continue; const d = c.evDef(e.k), col = EVC[e.k] || (d?.color === '#000000' ? '#e9edf8' : d?.color) || '#8a8f99', y = this.y(e.t), H = small ? 16 : 22; let s = 0; while (slots[s] !== undefined && slots[s] < y + H + 1 && slots[s] > -1e8 && Math.abs(slots[s] - y) < H) s++; slots[s] = y;
       const n = small ? 1 : 2, cw = small ? W : (W - 4) / n, bx = X + (small ? s * 5 : (s % n) * (cw + 4)), sel = c.evSel.has(e.i), other = (e.y >= 0 && c.chart.layers.length > 1 && e.y !== c.layer) ? 0.5 : 1; g.globalAlpha = other;
-      if (e.l) { g.fillStyle = col; g.globalAlpha = 0.28 * other; g.fillRect(bx, this.y(e.t + e.l), Math.min(cw, 14), e.l * this.ppt); g.globalAlpha = other; }
-      g.fillStyle = col; g.beginPath(); g.roundRect(bx, y - H, cw, H, 3); g.fill(); if (sel) { g.strokeStyle = K.sel; g.lineWidth = 3; g.stroke(); g.strokeStyle = '#ffe500'; g.lineWidth = 1.2; g.stroke(); } else if (this.o.night?.() && luma0(col)) { g.strokeStyle = '#fff6'; g.lineWidth = 1; g.stroke(); }
+      if (e.l) { g.fillStyle = col; g.globalAlpha = 0.34 * other; g.fillRect(bx, this.y(e.t + e.l), Math.min(cw, 14), e.l * this.ppt); g.globalAlpha = other; }
+      g.fillStyle = col; g.beginPath(); g.roundRect(bx, y - H, cw, H, 3); g.fill(); if (sel) { g.strokeStyle = K.acc; g.lineWidth = 3; g.stroke(); }
       if (!small) { g.fillStyle = inkOn(col); g.save(); g.beginPath(); g.rect(bx + 2, y - H, cw - 4, H); g.clip(); g.fillText(label(e, d), bx + 5, y - H / 2 + 0.5); g.restore(); } g.globalAlpha = 1; this.evBox.push([bx, y - H, bx + cw, y, e.i]);
     }
   }
   minimap(g) {
     const c = this.c, { w, h, mini: m } = this, X = w - m, E = this.endT(), K = this.K, Y = (t) => h - 6 - (t / E) * (h - 12); g.fillStyle = K.out; g.fillRect(X, 0, m, h); this.mmE = E;
-    if (this.mmRev !== c.chart.notes) { const b = new Float32Array(120); for (const n of c.chart.notes) b[Math.min(119, Math.floor((n.t / E) * 120))]++; this.mm = b; this.mmRev = c.chart.notes; this.mmMax = Math.max(1, ...b); }
+    if (this.mmRev !== c.chart.notes || this.mmE0 !== E) { const b = new Float32Array(120); for (const n of c.chart.notes) b[Math.min(119, Math.floor((n.t / E) * 120))]++; this.mm = b; this.mmRev = c.chart.notes; this.mmE0 = E; this.mmMax = Math.max(1, ...b); }
     g.fillStyle = K.line; const bh = (h - 12) / 120; for (let i = 0; i < 120; i++) if (this.mm[i]) g.fillRect(X + 3, h - 6 - (i + 1) * bh, (m - 6) * Math.max(0.15, this.mm[i] / this.mmMax), bh + 0.5);
-    const a = Y(this.t(0)), b = Y(Math.max(0, this.t(h))); g.fillStyle = K.text; g.globalAlpha = 0.16; g.fillRect(X, a, m, Math.max(8, b - a)); g.globalAlpha = 1; g.fillStyle = K.play; g.fillRect(X, Y(c.cursor) - 1, m, 2.5);
+    const a = Y(this.t(0)), b = Y(Math.max(0, this.t(h))); g.fillStyle = K.text; g.globalAlpha = 0.22; g.fillRect(X, a, m, Math.max(6, b - a)); g.globalAlpha = 1; g.fillStyle = K.play; g.fillRect(X, Y(c.cursor) - 1, m, 2.5);
   }
-  tip(g, s, x, y) { g.font = `700 14px ${FONT}`; const w = g.measureText(s).width + 20, X = clamp(x - w / 2, 4, this.w - w - 4), Y = clamp(y, 4, this.h - 34); g.fillStyle = '#000'; g.beginPath(); g.roundRect(X, Y, w, 30, 4); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(s, X + 10, Y + 15.5); }
+  tip(g, s, x, y) { g.font = `700 15px ${this.K.font}`; const w = g.measureText(s).width + 22, X = clamp(x - w / 2, 4, this.w - w - 4), Y = clamp(y, 4, this.h - 36); g.fillStyle = this.K.acc; g.beginPath(); g.roundRect(X, Y, w, 32, 4); g.fill(); g.fillStyle = inkOn(this.K.acc); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(s, X + 11, Y + 16.5); }
 
   // ---- 当たり判定 ----
   hit(x, y) {
     if (x >= this.w - this.mini) return { k: 'mini' }; if (x < this.lx - (this.touch ? 2 : 0)) return { k: 'gut' };
     if (x > this.ex + 1 && this.evBox) { for (let i = this.evBox.length - 1; i >= 0; i--) { const b = this.evBox[i], p = this.touch ? 8 : 1; if (x >= b[0] - p && x <= b[2] + p && y >= b[1] - p && y <= b[3] + p) return { k: 'ev', id: b[4] }; } return { k: 'evcol' }; }
-    const c = this.c, tol = this.touch ? 15 : 8, N = c.chart.notes; let best = null, bd = 1e9;
+    const c = this.c, tol = this.touch ? 15 : 8, N = c.chart.notes, m = 34 / this.ppt, lo = this.t(this.h) - m, hi = this.t(0) + m; let best = null, bd = 1e9;
     for (const n of N) {
-      if ((n.n || 0) !== c.line) continue; const y0 = this.y(n.t); if (y0 < -30 || this.y(endTick(n)) > this.h + 30) continue;
-      const near = (q, i) => { const yy = this.y(q.t), dy = Math.abs(yy - y), a = this.x(q.x), b = this.x(q.x + q.w); if (dy < tol && x > a - 7 && x < b + 7) { const s = dy + (c.sel.has(n.i) ? -4 : 0) + (i >= 0 ? 1 : 0); if (s < bd) { bd = s; const ew = Math.min(9, (b - a) * 0.22); best = { k: x < a + ew ? 'L' : x > b - ew ? 'R' : 'note', n, i }; } } }; near(n, -1); if (n.p) n.p.forEach((q, i) => near(q, i));
+      if ((n.n || 0) !== c.line) continue; if (n.t > hi) break; if (endTick(n) < lo) continue;
+      const near = (q, i) => { const dy = Math.abs(this.y(q.t) - y), a = this.x(q.x), b = this.x(q.x + q.w); if (dy < tol && x > a - 7 && x < b + 7) { const s = dy + (c.sel.has(n.i) ? -4 : 0) + (i >= 0 ? 1 : 0); if (s < bd) { bd = s; const ew = Math.min(9, (b - a) * 0.22); best = { k: x < a + ew ? 'L' : x > b - ew ? 'R' : 'note', n, i, dy }; } } }; near(n, -1); if (n.p) n.p.forEach((_, i) => near(this.at(n, i), i));
     }
     if (best) return best; const t = this.t(y); for (let i = N.length - 1; i >= 0; i--) { const n = N[i]; if (!n.p || (n.n || 0) !== c.line || t < n.t || t > endTick(n)) continue; const q = pathAt(n, t); if (x > this.x(q.x) - 3 && x < this.x(q.x + q.w) + 3) return { k: 'body', n, i: -1 }; }
     return { k: 'lane' };
@@ -106,57 +153,82 @@ export class Timeline {
   }
   xy(e) { const r = this.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   down(e) {
-    e.preventDefault(); this.o.onTouch?.(); const [x, y] = this.xy(e), c = this.c; this.touch = e.pointerType !== 'mouse'; try { this.cv.setPointerCapture(e.pointerId); } catch { /* 合成イベント */ } this.ps.set(e.pointerId, { x, y, x0: x, y0: y });
+    e.preventDefault(); this.o.onTouch?.(); const [x, y] = this.xy(e), c = this.c; this.touch = e.pointerType !== 'mouse'; this.hover = null; try { this.cv.setPointerCapture(e.pointerId); } catch { /* 合成イベント */ } this.ps.set(e.pointerId, { x, y, x0: x, y0: y });
     if (this.ps.size === 2) { this.abort(); const [a, b] = [...this.ps.values()]; this.pinch = { d: Math.abs(a.y - b.y) + Math.abs(a.x - b.x) * 0.3 || 1, z: c.zoom, my: (a.y + b.y) / 2, v: c.view }; return; } if (this.ps.size > 2) return;
     if (e.button === 1) { this.act = { kind: 'pan', y, v: c.view }; return; }
-    const h = this.hit(x, y), u = this.u(x), t = c.snapT(this.t(y)), erase = e.button === 2 || c.tool === 'erase', add = e.shiftKey || e.ctrlKey || e.metaKey || c.multi;
+    const erase = e.button === 2 || c.tool === 'erase', add = e.shiftKey || e.ctrlKey || e.metaKey || c.multi, u = this.u(x), t = c.snapT(this.t(y)), fh = erase || add ? null : this.frameHit(x, y);
+    if (fh && this.grab(fh, x, y, u, e)) return;
+    const h = this.hit(x, y);
     if (h.k === 'mini') { this.act = { kind: 'mini' }; this.seekMini(y); return; } if (h.k === 'gut') { this.act = { kind: 'head' }; this.o.seek(t); return; }
     if (erase) { this.act = { kind: 'erase' }; this.eraseAt(x, y); return; }
     if (h.k === 'ev') { if (add) { c.evSel.has(h.id) ? c.evSel.delete(h.id) : c.evSel.add(h.id); } else if (!c.evSel.has(h.id)) { c.evSel = new Set([h.id]); c.sel.clear(); } this.act = { kind: 'evmove', t0: t, dt: 0, y }; c.bump(); this.o.onEvent?.(); return; }
     if (h.k === 'evcol') { if (c.tool === 'event' || e.detail >= 2) { c.addEvent(t); this.o.onEvent?.(); } else { this.o.seek(t); c.evSel.clear(); c.bump(); } return; }
+    if (c.tool === 'relay' && !(h.n && h.i >= 0 && h.k !== 'body')) { this.startRelay(x, y, u); return; }
     if (h.n) {
       if (h.k === 'body' && c.tool === 'put' && !c.def(c.type).long && !c.sel.has(h.n.i)) { this.startPut(x, y, u, t); return; }
-      if (add && c.sel.has(h.n.i)) { c.sel.delete(h.n.i); c.bump(); return; } if (!c.sel.has(h.n.i)) { if (!add) c.sel.clear(); c.sel.add(h.n.i); c.evSel.clear(); c.bump(); }
-      const src = c.selected(); if (h.i >= 0 || ((h.k === 'L' || h.k === 'R') && src.length === 1 && c.xsnap)) { this.act = { kind: h.k === 'note' || (this.touch && h.i >= 0) ? 'point' : 'edge', side: h.k, id: h.n.i, i: h.i, o: h.i < 0 ? h.n : h.n.p[h.i], u0: u, x, y }; return; }
+      if (add && c.sel.has(h.n.i)) { c.sel.delete(h.n.i); c.pt = null; c.fresh = false; c.bump(); return; } const was = c.sel.has(h.n.i); if (!was) { if (!add) c.sel.clear(); c.sel.add(h.n.i); c.evSel.clear(); } c.fresh = false; c.pt = h.k === 'body' ? null : { id: h.n.i, i: h.i }; c.bump(); const src = c.selected();
+      if (h.i >= 0) { this.act = { kind: 'point', id: h.n.i, i: h.i, o: this.at(h.n, h.i), u0: u, t0: this.t(y), x, y }; return; }
+      if ((h.k === 'L' || h.k === 'R') && !this.touch && src.length === 1 && !h.n.p) { this.act = { kind: 'edge', side: h.k, src, o: h.n, u0: u, x, y }; return; }
       this.act = { kind: 'move', src, prev: src, u0: u, t0: this.t(y), g: h.n, x, y, copy: e.altKey, moved: false }; return;
     }
-    if (c.tool === 'put') this.startPut(x, y, u, t); else { if (!add) { c.sel.clear(); c.evSel.clear(); } this.act = { kind: 'box', box: [x, y, x, y], t0: this.t(y), base: new Set(c.sel), x, y }; c.bump(); }
+    if (c.tool === 'put') this.startPut(x, y, u, t); else { if (!add) { c.sel.clear(); c.evSel.clear(); c.pt = null; } c.fresh = false; this.act = { kind: 'box', box: [x, y, x, y], t0: this.t(y), base: new Set(c.sel), x, y }; c.bump(); }
   }
-  startPut(x, y, u, t) { const c = this.c; c.sel.clear(); c.evSel.clear(); const g = c.make(u, t); this.act = { kind: 'put', ghost: g, u0: u, t0: t, x, y, long: !!g.p, far: false }; if (g.p) this.act.ghost = c.make(u, t); this.tipFor(x, y); c.bump(); }
+  /** 枠のつまみをつかむ。 */
+  grab(f, x, y, u, e) {
+    const c = this.c, src = c.selected(), one = src.length === 1, base = { u0: u, t0: this.t(y), x, y, moved: false }; if (!src.length) return false;
+    if (f.k === 'all') { c.pt = null; this.act = { kind: 'move', src, prev: src, g: f.n, copy: e.altKey, ...base }; return true; }
+    c.pt = { id: f.n.i, i: f.i }; if (f.k === 'L' || f.k === 'R') { this.act = one && f.n.p ? { kind: 'edge', side: f.k, id: f.n.i, i: f.i, o: this.at(f.n, f.i), ...base } : { kind: 'edge', side: f.k, src, o: f.n, ...base }; this.edgeTip(x, y); c.bump(); return true; }
+    // 「置く」のとき、枠の中でもノーツから離れた所を軽く叩いたら、そこへ新しく置く
+    const tap = c.tool === 'put' && f.dy > this.nh * 0.9 ? { x, y } : null;
+    this.act = one && f.n.p ? { kind: 'point', id: f.n.i, i: f.i, o: this.at(f.n, f.i), tap, ...base } : { kind: 'move', src, prev: src, g: f.n, copy: e.altKey, tap, ...base }; c.bump(); return true;
+  }
+  startPut(x, y, u, t) { const c = this.c; c.sel.clear(); c.evSel.clear(); c.pt = null; const g = c.make(u, t); this.act = { kind: 'put', ghost: g, u0: u, t0: t, x, y, long: !!g.p, far: false }; this.tipFor(x, y); c.bump(); }
+  startRelay(x, y, u) { const c = this.c, n = c.relayTarget(u, this.t(y)); if (!n) { this.o.msg?.(c.chart.notes.some((q) => q.p) ? 'スライドなど、長いノーツの上を押してください' : '先に、スライドなどの長いノーツを置いてください'); this.act = { kind: 'pan', y, v: c.view }; return; } this.act = { kind: 'relay', base: n, x, y }; this.relayTo(x, y); }
+  relayTo(x, y) { const c = this.c, a = this.act, r = c.withRelay(a.base, c.snapT(this.t(y)), this.u(x)); a.note = r.note; a.i = r.i; const q = this.at(r.note, r.i); a.tip = `${c.timing.label(q.t)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`; a.tx = x; a.ty = y - (this.touch ? 96 : 56); }
   tipFor(x, y) { const a = this.act, n = a.ghost; if (!n) return; a.tip = `${this.c.timing.label(n.t)}　${fmtX(n.x)}〜${fmtX(n.x + n.w)}`; a.tx = x; a.ty = y - (this.touch ? 92 : 52); }
+  edgeTip(x, y) { const a = this.act, n = this.c.chart.notes.find((q) => q.i === (a.id ?? a.o.i)); if (!n) return; const q = a.id !== undefined ? this.at(n, a.i) : n; a.tip = `幅 ${fmtX(q.w)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`; a.tx = x; a.ty = this.y(q.t) - (this.touch ? 92 : 58); }
   move(e) {
     const p = this.ps.get(e.pointerId), [x, y] = this.xy(e), c = this.c;
-    if (!p) { if (e.pointerType === 'mouse') { const h = this.hit(x, y); this.cv.style.cursor = h.k === 'L' || h.k === 'R' ? 'ew-resize' : h.n || h.k === 'ev' ? 'grab' : h.k === 'mini' || h.k === 'gut' ? 'ns-resize' : 'crosshair'; this.hover = { ghost: c.tool === 'put' && (h.k === 'lane' || (h.k === 'body' && !c.def(c.type).long)) ? c.make(this.u(x), c.snapT(this.t(y))) : null, x, y }; this.need = true; } return; }
+    if (!p) { if (e.pointerType === 'mouse') this.over(x, y, e); return; }
     p.x = x; p.y = y; this.need = true;
-    if (this.pinch && this.ps.size >= 2) { const [a, b] = [...this.ps.values()], d = Math.abs(a.y - b.y) + Math.abs(a.x - b.x) * 0.3 || 1, my = (a.y + b.y) / 2, P = this.pinch; const tk = P.v + (this.base - P.my) / ((P.z * 92) / TPB); c.zoom = clamp(P.z * (d / P.d), 0.12, 8); c.view = this.clampV(tk - (this.base - my) / this.ppt); this.o.scrolled?.(); return; }
-    const a = this.act; if (!a) return; const u = this.u(x), t = c.snapT(this.t(y));
-    if (a.kind === 'pan') { c.view = this.clampV(a.v + (y - a.y) / this.ppt); this.o.scrolled?.(); } else if (a.kind === 'mini') this.seekMini(y); else if (a.kind === 'head') this.o.seek(t); else if (a.kind === 'erase') this.eraseAt(x, y); else if (a.kind === 'put') {
+    if (this.pinch && this.ps.size >= 2) { const [a, b] = [...this.ps.values()], d = Math.abs(a.y - b.y) + Math.abs(a.x - b.x) * 0.3 || 1, my = (a.y + b.y) / 2, P = this.pinch; const tk = P.v + (this.base - P.my) / ((P.z * 92) / TPB); c.zoom = clamp(P.z * (d / P.d), ZOOM[0], ZOOM[1]); c.view = this.clampV(tk - (this.base - my) / this.ppt); this.o.scrolled?.(); return; }
+    const a = this.act; if (!a) return; const u = this.u(x), t = c.snapT(this.t(y)), far = Math.hypot(x - a.x, y - a.y);
+    if (a.kind === 'pan') { c.view = this.clampV(a.v + (y - a.y) / this.ppt); this.o.scrolled?.(); } else if (a.kind === 'mini') this.seekMini(y); else if (a.kind === 'head') this.o.seek(t); else if (a.kind === 'erase') this.eraseAt(x, y); else if (a.kind === 'relay') { this.relayTo(x, y); this.auto(y); } else if (a.kind === 'put') {
       const dx = Math.abs(x - a.x), dy = Math.abs(y - a.y);
       if (a.long) { if (dy > 8 || dx > 10) a.far = true; if (a.far && t > a.t0) a.ghost = c.make(a.u0, a.t0, t, u); else if (a.far && t < a.t0) { a.ghost = c.make(u, t, a.t0, a.u0); } } else if (!this.touch && dx > 14 && dy < 26) { const s = c.xsnap || 0.01, A = Math.floor(Math.min(a.u0, u) / s) * s, B = Math.ceil(Math.max(a.u0, u) / s) * s, w = clamp(B - A, s, c.lanes); a.ghost = { ...a.ghost, t: a.t0, x: clamp(A, 0, c.lanes - w), w }; a.wide = w; } else if (this.touch || dy > 26) a.ghost = c.make(u, t);
       this.tipFor(x, y); this.auto(y);
     } else if (a.kind === 'move') {
-      if (!a.moved && Math.hypot(x - a.x, y - a.y) < (this.touch ? 9 : 4)) return; a.moved = true; const gt = c.snapT(a.g.t + this.t(y) - a.t0), gx = c.snapX(a.g.x + (u - a.u0), a.g.w), [dt, dx] = c.bound(a.src, gt - a.g.t, gx - a.g.x); a.dt = dt; a.dx = dx; a.prev = a.src.map((n) => c.shift(n, dt, dx)); a.tip = `${c.timing.label(a.g.t + dt)}　${fmtX(a.g.x + dx)}〜${fmtX(a.g.x + dx + a.g.w)}`; a.tx = x; a.ty = y - (this.touch ? 92 : 52); this.auto(y);
-    } else if (a.kind === 'edge') { const s = c.xsnap || 0.01, q = Math.round(u / s) * s, o = a.o; let nx = o.x, w = o.w; if (a.side === 'R') w = clamp(q - o.x, s, c.lanes - o.x); else { nx = clamp(q, 0, o.x + o.w - s); w = o.x + o.w - nx; } c.editPoint(a.id, a.i, { x: +nx.toFixed(3), w: +w.toFixed(3) }, 'edge' + a.id + a.i + a.x); c.width = +w.toFixed(3); } else if (a.kind === 'point') { if (!a.moved && Math.hypot(x - a.x, y - a.y) < 6) return; a.moved = true; c.editPoint(a.id, a.i, { t, x: c.snapX(a.o.x + (u - a.u0), a.o.w) }, 'pt' + a.id + a.i + a.x); a.tip = c.timing.label(t); a.tx = x; a.ty = y - (this.touch ? 92 : 52); } else if (a.kind === 'box') { a.box[2] = x; a.box[3] = y; this.boxSel(e); this.auto(y); } else if (a.kind === 'evmove') { if (!a.moved && Math.abs(y - a.y) < 7) return; a.moved = true; const d = t - a.t0 - a.dt; if (d) { a.dt += d; c.moveEvents(d, 'ev' + a.t0 + a.y); } }
+      if (!a.moved && far < (this.touch ? 9 : 4)) return; a.moved = true; let gt = c.snapT(a.g.t + this.t(y) - a.t0), gx = c.snapX(a.g.x + (u - a.u0), a.g.w); if (e.shiftKey) { if (Math.abs(x - a.x) > Math.abs(y - a.y)) gt = a.g.t; else gx = a.g.x; } const [dt, dx] = c.bound(a.src, gt - a.g.t, gx - a.g.x); a.dt = dt; a.dx = dx; a.prev = a.src.map((n) => c.shift(n, dt, dx)); a.tip = `${c.timing.label(a.g.t + dt)}　${fmtX(a.g.x + dx)}〜${fmtX(a.g.x + dx + a.g.w)}`; a.tx = x; a.ty = y - (this.touch ? 92 : 52); this.auto(y);
+    } else if (a.kind === 'edge') {
+      if (!a.moved && far < 3) return; a.moved = true; const s = c.xsnap || 0.01, o = a.o, e0 = a.side === 'R' ? o.x + o.w : o.x, d = Math.round((e0 + u - a.u0) / s) * s - e0, key = 'edge' + a.x + a.y; if (a.src) { c.edgeSel(a.side, d, a.src, key); c.width = c.selected()[0]?.w ?? c.width; } else { let nx = o.x, w = o.w; if (a.side === 'R') w = clamp(o.w + d, s, c.lanes - o.x); else { nx = clamp(o.x + d, 0, o.x + o.w - s); w = o.x + o.w - nx; } c.editPoint(a.id, a.i, { x: +nx.toFixed(3), w: +w.toFixed(3) }, key); } this.edgeTip(x, y);
+    } else if (a.kind === 'point') {
+      if (!a.moved && far < (this.touch ? 8 : 4)) return; a.moved = true; let nt = c.snapT(a.o.t + this.t(y) - a.t0), nx = c.snapX(a.o.x + (u - a.u0), a.o.w); if (e.shiftKey) { if (Math.abs(x - a.x) > Math.abs(y - a.y)) nt = a.o.t; else nx = a.o.x; } c.editPoint(a.id, a.i, { t: Math.max(0, nt), x: nx }, 'pt' + a.x + a.y); const n = c.chart.notes.find((q) => q.i === a.id), q = n && this.at(n, a.i); if (q) a.tip = `${a.i < 0 ? '始まり' : a.i === n.p.length - 1 ? '終わり' : '中継点'}　${c.timing.label(q.t)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`; a.tx = x; a.ty = y - (this.touch ? 92 : 52); this.auto(y);
+    } else if (a.kind === 'box') { a.box[2] = x; a.box[3] = y; this.boxSel(e); this.auto(y); } else if (a.kind === 'evmove') { if (!a.moved && Math.abs(y - a.y) < 7) return; a.moved = true; const d = t - a.t0 - a.dt; if (d) { a.dt += d; c.moveEvents(d, 'ev' + a.t0 + a.y); } }
+  }
+  /** マウスを乗せたときの下書きとカーソル。 */
+  over(x, y, e) {
+    const c = this.c, fh = this.frameHit(x, y), h = fh ? null : this.hit(x, y), H = { x, y, fh }; let cur;
+    if (fh) cur = fh.k === 'L' || fh.k === 'R' ? 'ew-resize' : 'move'; else if (h.k === 'mini' || h.k === 'gut') cur = 'ns-resize'; else if (h.k === 'ev') cur = 'grab'; else if (c.tool === 'relay' && !(h.n && h.i >= 0 && h.k !== 'body') && h.k !== 'evcol') { const n = c.relayTarget(this.u(x), this.t(y)); if (n) H.relay = c.withRelay(n, c.snapT(this.t(y)), this.u(x)); cur = n ? 'copy' : 'not-allowed'; } else { cur = h.n && c.tool !== 'erase' ? ((h.k === 'L' || h.k === 'R') && !h.n.p ? 'ew-resize' : 'grab') : 'crosshair'; if (c.tool === 'put' && !e.shiftKey && (h.k === 'lane' || (h.k === 'body' && !c.def(c.type).long))) H.ghost = c.make(this.u(x), c.snapT(this.t(y))); }
+    this.cv.style.cursor = cur; this.hover = H; this.need = true;
   }
   boxSel() { const a = this.act, c = this.c, x0 = Math.min(a.box[0], a.box[2]), x1 = Math.max(a.box[0], a.box[2]), ya = this.t(a.box[3]), t0 = Math.min(a.t0, ya), t1 = Math.max(a.t0, ya); a.box[1] = this.y(a.t0); const s = new Set(a.base); for (const n of c.chart.notes) if ((n.n || 0) === c.line && n.t >= t0 && n.t <= t1 && this.x(n.x + n.w) > x0 && this.x(n.x) < x1) s.add(n.i); c.sel = s; const E = new Set(); if (x1 > this.ex) for (const e of c.allEvents()) if (e.t >= t0 && e.t <= t1) E.add(e.i); c.evSel = E; c.bump(); }
   /** 端まで引っぱったら自動で送る。 */
-  auto(y) { clearInterval(this.at); const d = y < 46 ? 1 : y > this.h - 26 ? -1 : 0; if (!d) return; this.at = setInterval(() => { if (!this.act) return clearInterval(this.at); this.c.view = this.clampV(this.c.view + (d * 9) / this.ppt); this.o.scrolled?.(); const p = [...this.ps.entries()][0]; if (p) this.move({ pointerId: p[0], clientX: p[1].x + this.cv.getBoundingClientRect().left, clientY: p[1].y + this.cv.getBoundingClientRect().top, pointerType: this.touch ? 'touch' : 'mouse' }); }, 16); }
+  auto(y) { clearInterval(this.at0); const d = y < 46 ? 1 : y > this.h - 26 ? -1 : 0; if (!d) return; this.at0 = setInterval(() => { if (!this.act) return clearInterval(this.at0); this.c.view = this.clampV(this.c.view + (d * 9) / this.ppt); this.o.scrolled?.(); const p = [...this.ps.entries()][0]; if (p) this.move({ pointerId: p[0], clientX: p[1].x + this.cv.getBoundingClientRect().left, clientY: p[1].y + this.cv.getBoundingClientRect().top, pointerType: this.touch ? 'touch' : 'mouse' }); }, 16); }
   up(e, cancel) {
-    const had = this.ps.delete(e.pointerId); clearInterval(this.at); this.need = true; if (!had) return; if (this.pinch) { if (!this.ps.size) this.pinch = null; this.act = null; return; } const a = this.act, c = this.c; this.act = null; if (!a || cancel) return;
-    if (a.kind === 'put') { if (a.wide) c.width = a.wide; c.addNotes([a.ghost]); this.o.placed?.(a.ghost); } else if (a.kind === 'move' && a.moved && (a.dt || a.dx)) { if (a.copy) c.addNotes(a.prev.map(({ i, ...n }) => n)); else { const m = new Map(a.prev.map((n) => [n.i, n])); c.setNotes(c.chart.notes.map((n) => m.get(n.i) || n)); } }
+    const had = this.ps.delete(e.pointerId); clearInterval(this.at0); this.need = true; if (!had) return; if (this.pinch) { if (!this.ps.size) this.pinch = null; this.act = null; return; } const a = this.act, c = this.c; this.act = null; if (!a || cancel) return;
+    if (a.kind === 'put') { if (a.wide) c.width = a.wide; c.addNotes([a.ghost]); this.o.placed?.(a.ghost); } else if (a.kind === 'relay' && a.note) { c.sel = new Set([a.note.i]); c.evSel.clear(); c.pt = { id: a.note.i, i: a.i }; c.fresh = false; c.replace(a.note.i, a.note); this.o.placed?.(a.note, true); } else if (a.kind === 'move' && a.moved && (a.dt || a.dx)) { if (a.copy) { c.addNotes(a.prev.map(({ i, ...n }) => n)); c.fresh = false; } else { const m = new Map(a.prev.map((n) => [n.i, n])); c.setNotes(c.chart.notes.map((n) => m.get(n.i) || n)); } } else if (a.tap && !a.moved) { const n = c.make(this.u(a.tap.x), c.snapT(this.t(a.tap.y))); c.addNotes([n]); this.o.placed?.(n); }
     c.bump();
   }
-  abort() { this.act = null; clearInterval(this.at); this.need = true; }
-  eraseAt(x, y) { const h = this.hit(x, y), c = this.c; if (h.n) { if (h.i >= 0 && h.i < h.n.p.length - 1 && h.k !== 'body') c.delPoint(h.n.i, h.i); else c.removeIds([h.n.i], 'erase'); } else if (h.k === 'ev') { c.evSel = new Set([h.id]); c.sel.clear(); c.removeSel(); } }
+  abort() { this.act = null; clearInterval(this.at0); this.need = true; }
+  eraseAt(x, y) { const h = this.hit(x, y), c = this.c; if (h.n) { c.pt = null; if (h.i >= 0 && h.i < h.n.p.length - 1 && h.k !== 'body') c.delPoint(h.n.i, h.i); else c.removeIds([h.n.i], 'erase'); } else if (h.k === 'ev') { c.evSel = new Set([h.id]); c.sel.clear(); c.removeSel(); } }
   clampV(v) { return clamp(v, -TPB * 0.5, this.endT()); }
   seekMini(y) { const t = clamp(((this.h - 6 - y) / (this.h - 12)) * (this.mmE || this.endT()), 0, this.endT()); this.c.view = this.clampV(t - ((this.base * 0.35) / this.ppt)); this.o.seek(this.c.snapT(t)); }
   wheel(e) {
-    e.preventDefault(); const c = this.c, [, y] = this.xy(e), d = Math.sign(e.deltaY || e.deltaX); if (e.ctrlKey || e.metaKey) { const t = this.t(y); c.zoom = clamp(c.zoom * (d > 0 ? 0.88 : 1.136), 0.12, 8); c.view = this.clampV(t - (this.base - y) / this.ppt); } else if (e.shiftKey) { c.resizeSel(d > 0 ? -(c.xsnap || 0.5) : c.xsnap || 0.5); if (this.hover?.ghost) this.hover.ghost = c.make(this.u(this.hover.x), c.snapT(this.t(this.hover.y))); } else if (e.altKey) this.o.stepSnap?.(d > 0 ? -1 : 1); else c.view = this.clampV(c.view - (e.deltaMode ? e.deltaY * 30 : e.deltaY) / this.ppt); this.need = true; this.o.scrolled?.(); c.bump();
+    e.preventDefault(); const c = this.c, [x, y] = this.xy(e), d = Math.sign(e.deltaY || e.deltaX); if (e.ctrlKey || e.metaKey) { const t = this.t(y); c.zoom = clamp(c.zoom * (Math.abs(e.deltaY) < 40 ? Math.exp(-e.deltaY * 0.012) : d > 0 ? 0.82 : 1.22), ZOOM[0], ZOOM[1]); c.view = this.clampV(t - (this.base - y) / this.ppt); } else if (e.shiftKey) { c.resizeSel(d > 0 ? -(c.xsnap || 0.5) : c.xsnap || 0.5); } else if (e.altKey) this.o.stepSnap?.(d > 0 ? -1 : 1); else c.view = this.clampV(c.view - (e.deltaMode ? e.deltaY * 30 : e.deltaY) / this.ppt); this.draw(); if (!this.act) this.over(x, y, e); this.need = true; this.o.scrolled?.(); c.bump();
   }
   /** t が見えるように送る。 */
   reveal(t, pos = 0.3) { this.size(); const y = this.y(t); if (y < 60 || y > this.h - 30) this.c.view = this.clampV(t - (this.base * pos) / this.ppt); this.need = true; }
 }
-const luma0 = (c) => c === '#000000' || c === '#5b5b66';
-const fmtX = (v) => String(+(v + (Number.isInteger(v) ? 0 : 0)).toFixed(2));
+const fmtX = (v) => String(+(+v).toFixed(2));
 export function label(e, d) { if (e.k === BPM) return `BPM ${+e.v.bpm.toFixed(2)}`; if (e.k === SIG) return `${e.v.n}/${e.v.d}拍子`; if (!d) return e.k; const p = d.params[0]; if (d.text) return `「${e.v.text || ''}」`; const v = p ? e.v[p.id] ?? p.def : null; return `${d.name.replace(/\(.*\)/, '')}${v !== null ? ' ' + +Number(v).toFixed(2) : ''}`; }
 export { mixHex };

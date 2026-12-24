@@ -34,7 +34,7 @@ export const TARGETS = {
   'fx.shake': { name: '画面のゆれ', group: '画面効果', scope: 'global', base: 0 },
   'fx.flash': { name: '白い光(0〜1)', group: '画面効果', scope: 'global', base: 0 },
   'fx.dim': { name: '暗転(0〜1)', group: '画面効果', scope: 'global', base: 0 },
-  'fx.split': { name: '版ズレ', group: '画面効果', scope: 'global', base: 0 },
+  'fx.split': { name: '色ズレ', group: '画面効果', scope: 'global', base: 0 },
   'judge.win': { name: '判定幅(倍率)', group: '判定', scope: 'global', base: 1 },
 };
 

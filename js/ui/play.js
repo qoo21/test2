@@ -1,12 +1,13 @@
 // プレイ画面。
-import { clamp, mmss } from '../core/util.js';
+import { clamp, inkOn, mmss } from '../core/util.js';
 import { compileChart } from '../game/compile.js';
 import { PlaySession } from '../game/session.js';
 import { keyName } from '../game/input.js';
 import { autoKeys, howTo } from '../spec/model.js';
 import { NoteIcon } from '../editor/editor.js';
 import { Stage } from '../gfx/stage.js';
-import { NUM_FONT } from '../gfx/renderer.js';
+import { hudFont } from '../gfx/renderer.js';
+import { jacketUrl } from '../gfx/jacket.js';
 import { audio } from '../audio/engine.js';
 import { stretched } from '../audio/jobs.js';
 import { db } from '../core/storage.js';
@@ -15,6 +16,7 @@ import { Btn, Icon, Row, Slider, click, html, useEffect, useRef, useState, useWi
 import { G, clearClient, safeArea, setClient } from './gfx.js';
 import { PlayOptions } from './select.js';
 import { consentYT, makeSource, stopPreview } from './music.js';
+import { attachAudio } from './library.js';
 
 /** YouTube プレイヤーを置く場所。規約どおり 200x200px 以上で、何も重ねない。 */
 export function ytRect(w, h, sf, pos) {
@@ -24,8 +26,10 @@ export function ytRect(w, h, sf, pos) {
 export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], ...extra });
 let wake = null;
 export async function keepAwake(on) { if (ENV.artifact) return; try { if (on) wake = await navigator.wakeLock?.request('screen'); else { await wake?.release(); wake = null; } } catch { /* 未対応 */ } }
-export async function goFull() { try { const el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen && ENV.coarse) { await el.requestFullscreen({ navigationUI: 'hide' }); } } catch { /* 使えない環境 */ } }
+/** 全画面にするのは、PCで設定を入れたときだけ。スマホ・タブレットでは、端末の全画面の警告が出るので使わない。 */
+export async function goFull() { try { const el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen && ENV.pc && get().settings.fullPC) { await el.requestFullscreen({ navigationUI: 'hide' }); } } catch { /* 使えない環境 */ } }
 
+const NoAudio = (song) => `譜面のファイルには音声が入っていません。${song.audio.fileName ? `「${song.audio.fileName}」` : '曲の音声'}か、同じ音が入ったファイルを選ぶと遊べます。一度選べば、次からは不要です。`;
 export function PlayScreen({ route }) {
   const song = route.test?.song || songById(route.song), chart = route.test?.chart || song?.charts.find((c) => c.id === route.chart), spec = route.test?.spec || specById(chart?.specId), yt = song?.audio.type === 'youtube';
   const [phase, setPhase] = useState('load'), [msg, setMsg] = useState(''), [needTap, setNeedTap] = useState(false), [opt, setOpt] = useState(false), [rate, setRateS] = useState(1), [loop, setLoop] = useState(null), [busy, setBusy] = useState(''), [, tick] = useState(0);
@@ -42,10 +46,10 @@ export function PlayScreen({ route }) {
       let src;
       try {
         await audio.unlock(); src = await makeSource(song.audio, { host: host.current }); await audio.loadCustom(spec.sounds);
-        await Promise.all([document.fonts?.load(`40px ${NUM_FONT}`, '0123456789COMBOJUSTPERFECT'), document.fonts?.load(`40px ${NUM_FONT}`, spec.judge.tiers.map((t) => t.name).join(''))].map((p) => p?.catch?.(() => {})));
+        await Promise.all([document.fonts?.load(hudFont(spec).replace('%px', '40px'), '0123456789COMBOJUSTPERFECT'), document.fonts?.load(hudFont(spec).replace('%px', '40px'), spec.judge.tiers.map((t) => t.name).join(''))].map((p) => p?.catch?.(() => {})));
         if (dead) { src.dispose(); return; }
         if (yt) { src.on('state', (s, i) => { if (s === 'error') { setMsg(i); setPhase('error'); } }); src.on('needtap', () => setNeedTap(true)); await src.prepare(route.from ?? song.audio.start ?? 0); if (dead) return src.dispose(); }
-      } catch (e) { if (!dead) { setMsg((m) => m || (e.message === 'nofile' ? 'この曲の音声が端末にありません。「譜面を描く」→ 曲の管理から、音声ファイルを選び直してください。' : e.message === 'blocked' || e.message === 'file' ? src?.info || '曲を読み込めませんでした。' : e.message)); setPhase('error'); } return; }
+      } catch (e) { if (!dead) { setMsg((m) => m || (e.message === 'nofile' ? 'nofile' : e.message === 'blocked' || e.message === 'file' ? src?.info || '曲を読み込めませんでした。' : e.message)); setPhase('error'); } return; }
       R.current.src = src; build();
       if (fresh.length) setPhase('intro'); else if (yt || !audio.ready) setPhase('ready'); else { setPhase('go'); setTimeout(() => !dead && begin(), route.quick ? 120 : 650); }
     })();
@@ -63,7 +67,7 @@ export function PlayScreen({ route }) {
       onState: (s) => { if (s === 'playing') { setNeedTap(false); setPhase('play'); } else if (s === 'waiting') setPhase('wait'); else if (s === 'paused') { setPhase('pause'); setOpt(false); } },
       onFail: (r) => { R.current.res = r; setPhase('fail'); }, onEnd: (r) => finish(r, mods),
     });
-    se.songStart = song.audio.start || 0; se.recording = !route.auto && !route.test && !route.practice && !rp;
+    se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg); G.r.bg.image(se.jacket); se.recording = !route.auto && !route.test && !route.practice && !rp;
     const lay = () => { stage.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: o.laneWidth, judge: o.judgeLine, tilt: o.tilt }); se.input?.refresh(); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
     se.client = { frame: () => se.frame(), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
     return se;
@@ -98,18 +102,19 @@ export function PlayScreen({ route }) {
   const menuAt = rect && h > w ? `top:${(rect.y + rect.h + h) / 2}px;max-height:${h - rect.y - rect.h - 16}px` : rect ? `left:${st.ytPos === 'right' ? rect.x / 2 : (rect.x + rect.w + w) / 2}px;width:min(430px,${w - rect.w - 24}px)` : '', sheetAt = !rect ? '' : h > w ? `max-height:${h - rect.y - rect.h}px` : st.ytPos === 'right' ? `left:0;right:auto;width:min(460px,${rect.x}px)` : `width:min(460px,${w - rect.x - rect.w}px)`;
   const kindOff = yt ? 'youtubeOffset' : 'audioOffset';
   return html`<div class="play" style=${rect && h > w ? `background:linear-gradient(#000 0 ${rect.y + rect.h}px,#0000 0)` : ''}><div class="touch" ref=${touch}></div>${yt ? html`<div class="yt" ref=${host} style=${`left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px`}></div>` : null}
-    ${['play', 'wait', 'go'].includes(phase) ? html`<button type="button" class="pbtn" style=${`top:${(rect && h > w ? rect.y + rect.h : sf.t) + 4}px;${right ? `right:${sf.r + 2}px` : `left:${sf.l + 2}px`}`} aria-label="一時停止" onPointerDown=${pd} onPointerUp=${pu} onPointerCancel=${pu} onPointerLeave=${pu} onClick=${(e) => e.detail === 0 && pause()}><i></i>${ring ? html`<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#ffe500" stroke-width="5" stroke-dasharray=${`${ring * 132} 200`} /></svg>` : null}<${Icon} n="pause" s="18" /></button>` : null}
+    ${['play', 'wait', 'go'].includes(phase) ? html`<button type="button" class="pbtn" style=${`top:${(rect && h > w ? rect.y + rect.h : sf.t) + 4}px;${right ? `right:${sf.r + 2}px` : `left:${sf.l + 2}px`}`} aria-label="一時停止" onPointerDown=${pd} onPointerUp=${pu} onPointerCancel=${pu} onPointerLeave=${pu} onClick=${(e) => e.detail === 0 && pause()}><i></i>${ring ? html`<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#ffd21f" stroke-width="5" stroke-dasharray=${`${ring * 132} 200`} /></svg>` : null}<${Icon} n="pause" s="18" /></button>` : null}
     ${route.practice && ['play', 'pause', 'wait'].includes(phase) ? html`<div class="prac"><${Btn} icon="rewind" title="5秒戻る" onClick=${() => jump(-5)} /><${Btn} title="遅くする" onClick=${() => setRate(rate - (yt ? 0.25 : 0.1))}>−<//><span>${rate.toFixed(2)}倍</span><${Btn} title="速くする" onClick=${() => setRate(rate + (yt ? 0.25 : 0.1))}>+<//><${Btn} pressed=${!!loop} onClick=${setAB}>${!loop ? '区間の始点' : loop.b == null ? '区間の終点' : 'くり返し解除'}<//></div>` : null}
-    ${phase === 'load' ? html`<div class="ready" style=${box}><h2>${song?.title}</h2><p>${yt ? 'YouTubeプレイヤーを準備しています…' : '曲を準備しています…'}</p></div>` : null}
+    ${(phase === 'load' || phase === 'go') && song && chart ? html`<div class=${'ready ' + phase} style=${box + (phase === 'go' ? ';pointer-events:none;background:#0008' : '')}><div class="lead"><img src=${jacketUrl(song, 512)} alt="" /><div><h2>${song.title}</h2><p>${song.artist}</p><span class="lv" style=${`background:${chart.color};color:${inkOn(chart.color)}`}>${chart.name} ${chart.level}</span>${yt ? html`<p>YouTubeプレイヤーを準備しています…</p>` : null}</div></div></div>` : null}
     ${phase === 'intro' ? html`<div class="ready intro" style=${box}><h2>${fresh.length === chart.notes.length || !(st.seenHelp[spec.id] || []).length ? 'ノーツの取り方' : '新しいノーツ'}</h2><ul>${fresh.map((n) => html`<li key=${n.id}><${NoteIcon} n=${n} /><b>${n.name}</b><span>${howTo(n)}</span></li>`)}</ul>${keys ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}<button type="button" class="cta" onClick=${click(learned)}><i></i><span>はじめる</span></button></div>` : null}
     ${phase === 'ready' ? html`<div class="ready" style=${box} onClick=${begin}><h2>${song.title}</h2><div class="big">タップして開始</div>${yt ? html`<p>広告が流れたときは、曲が始まるまで待ってからノーツが動き出します。</p>` : null}${keys && !yt ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}</div>` : null}
     ${phase === 'wait' && yt ? html`<div class="ready" style=${box + ';background:#0006;pointer-events:none'}><div class="big">${needTap ? 'プレイヤーの再生ボタンを押してください' : '曲の再生を待っています'}</div><p>${needTap ? 'ブラウザの制限で、自動では再生できませんでした。動画の中の再生ボタンを押すと始まります。' : '広告や読み込みが終わると、自動で始まります。'}</p></div>` : null}
-    ${phase === 'error' ? html`<div class="ready" style=${box}><h2>再生できません</h2><p>${msg}</p><${Btn} onClick=${() => back()} cls="inv">戻る<//></div>` : null}
+    ${phase === 'error' && msg === 'nofile' ? html`<div class="ready" style=${box}><h2>曲の音声を選んでください</h2><p>${NoAudio(song)}</p><button type="button" class="cta" onClick=${async () => { audio.unlock(); if (await attachAudio(song)) replace('play', { ...route }); }}><i></i><span>音声を選ぶ</span></button><${Btn} onClick=${() => back()}>戻る<//></div>` : null}
+    ${phase === 'error' && msg !== 'nofile' ? html`<div class="ready" style=${box}><h2>再生できません</h2><p>${msg}</p><${Btn} onClick=${() => back()} cls="inv">戻る<//></div>` : null}
     ${busy ? html`<div class="ready" style="inset:0;background:#000a;z-index:9"><div class="big">${busy}</div></div>` : null}
     ${phase === 'pause' && !opt ? html`<div class="pmenu" role="dialog" aria-label="一時停止" style=${menuAt}><h2>一時停止</h2><div class="g"><button type="button" class="cta" onClick=${click(resume)}><i></i><span>つづける</span></button><${Btn} icon="rewind" onClick=${retry}>最初から<//></div><div class="g"><${Btn} icon="gear" onClick=${() => setOpt(true)}>プレイ設定<//><${Btn} icon="close" onClick=${() => back()}>やめる<//></div>
       <${Row} label="音とのズレを直す" hint=${`ノーツが音より早いと感じたら増やす。${yt ? 'YouTubeの曲' : 'この端末'}全体に効きます`}><${Slider} label="音とのズレ" value=${st[kindOff]} min=${-300} max=${400} step=${1} unit="ms" reset=${0} onChange=${(v) => setting({ [kindOff]: v })} /><//>
-      <p style="font-size:13px;color:#5b5b66">${mmss(S.current?.pausedAt || 0)} で停止中。再開すると${st.rewind}秒戻って始まります。</p></div>` : null}
-    ${phase === 'pause' && opt ? html`<div style="color:#000"><${PlayOptions} spec=${spec} inPlay style=${sheetAt} onClose=${() => setOpt(false)} /></div>` : null}
+      <p style="font-size:13px;color:var(--mute)">${mmss(S.current?.pausedAt || 0)} で停止中。再開すると${st.rewind}秒戻って始まります。</p></div>` : null}
+    ${phase === 'pause' && opt ? html`<div style="color:var(--fg)"><${PlayOptions} spec=${spec} inPlay style=${sheetAt} onClose=${() => setOpt(false)} /></div>` : null}
     ${phase === 'fail' ? html`<div class="pmenu" role="dialog" aria-label="ライフが無くなりました" style=${menuAt}><h2>ライフが無くなりました</h2><div class="g"><button type="button" class="cta" onClick=${click(retry)}><i></i><span>もう一度</span></button><${Btn} onClick=${() => finish(R.current.res, {})}>結果を見る<//></div><div class="g"><${Btn} onClick=${() => { setting({ noFail: true }); retry(); }}>ライフ0でも続ける設定で<//><${Btn} onClick=${() => back()}>やめる<//></div></div>` : null}
   </div>`;
 }

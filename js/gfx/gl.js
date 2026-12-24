@@ -24,13 +24,28 @@ uniform vec2 uRes; out vec2 vUV; flat out vec2 vHalf; flat out vec4 vPar; out ve
 void main(){ gl_Position=vec4(aPos.x*2./uRes.x-aPos.z, aPos.z-aPos.y*2./uRes.y, 0., aPos.z); vUV=aUV; vHalf=aHalf; vPar=aPar; vCol=aCol; vCol2=aCol2; }`;
 
 /** 図形の番号。par=(番号+加算率/2, a, b, c) */
-export const SH = { QUAD: 0, BOX: 1, CIRCLE: 2, DIAMOND: 3, RING: 4, HEX: 5, GLYPH: 6, BODY: 7, CHEV: 8, DOT: 9, IMAGE: 10, BEAM: 11, LINE: 12, HALFTONE: 13, MARK: 14, CROSS: 15 };
+export const SH = { QUAD: 0, BOX: 1, CIRCLE: 2, DIAMOND: 3, RING: 4, HEX: 5, GLYPH: 6, BODY: 7, CHEV: 8, DOT: 9, IMAGE: 10, BEAM: 11, LINE: 12, HALFTONE: 13, MARK: 14, CROSS: 15, SLAB: 16, BLADE: 17, CUT: 18, STAR: 19, HEART: 20, TRI: 21, PLUS: 22, MOON: 23, FLOWER: 24, GEAR: 25, DROP: 26, RAYS: 27, BOLT: 28, PETAL: 29, SHOCK: 30 };
+/** 表面の質感の番号。 */
+export const SURF = { gloss: 0, flat: 1, glass: 2, metal: 3, neon: 4, candy: 5, gem: 6, pixel: 7, holo: 8 };
 export const padOf = (h) => h * 1.1 + 3;
 
 const FS = `#version 300 es
 precision highp float; precision highp int;
 in vec2 vUV; flat in vec2 vHalf; flat in vec4 vPar; in vec4 vCol; in vec4 vCol2; uniform sampler2D uTex; uniform float uTime; out vec4 o;
 float box(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+float h1(float n){ return fract(sin(n*127.1+3.7)*43758.5453); }
+float shp(int s, vec2 p, float r){
+  if(s==19){ float k=.62831853, a=atan(p.x,-p.y); a=mod(a+k,2.*k)-k; vec2 q=length(p)*vec2(cos(a),abs(sin(a))), t=vec2(r,0.), n=r*.46*vec2(cos(k),sin(k)), e=n-t; q-=t; return dot(q,vec2(e.y,-e.x))/length(e); }
+  if(s==20){ p.y+=r*.12; float a=r*.52; vec2 q=vec2(p.x+p.y,p.y-p.x)*.7071; float b=max(abs(q.x),abs(q.y))-a; return min(b,min(length(q-vec2(-a,0.)),length(q-vec2(0.,-a)))-a); }
+  if(s==21){ p.y-=r*.18; return max(p.y-r*.58,max(-p.y*.5+p.x*.866,-p.y*.5-p.x*.866)-r*.58); }
+  if(s==22){ vec2 q=abs(p); return min(max(q.x-r,q.y-r*.34),max(q.x-r*.34,q.y-r)); }
+  if(s==23) return max(length(p)-r,r*.80-length(p-vec2(r*.46,-r*.2)));
+  float l=length(p), a=atan(p.y,p.x);
+  if(s==24) return (l-r*(.74+.26*cos(5.*a+1.5708)))*.72;
+  if(s==25) return max((l-r*(.86+.13*smoothstep(-.25,.25,cos(8.*a))))*.85,r*.26-l);
+  return (length(vec2(p.x*(1.+max(-p.y/r,0.)*1.15),p.y))-r)*.75;
+}
 float hex(vec2 p, float r){ vec3 k=vec3(-.8660254,.5,.5773503); p=abs(p); p-=2.*min(dot(k.xy,p),0.)*k.xy; p-=vec2(clamp(p.x,-k.z*r,k.z*r),r); return length(p)*sign(p.y); }
 void main(){
   int s=int(vPar.x); float add=fract(vPar.x)*2.; vec4 c=vec4(0.);
@@ -39,8 +54,16 @@ void main(){
   else if(s==10){ c=texture(uTex,vUV)*vCol.a; c.rgb*=vCol.rgb; }
   else if(s==7){
     float w=max(fwidth(vUV.x),1e-5), e=1.-abs(vUV.x), cov=clamp(e/w+.2,0.,1.), ed=1.-smoothstep(w*vPar.z,w*(vPar.z+1.3),e), st=1.;
-    if(vPar.y>1.5){ vec2 q=vec2(vUV.x*vHalf.x,vUV.y)/11.; q=mat2(.707,-.707,.707,.707)*q; st=mix(.35,1.35,1.-smoothstep(.28,.42,length(fract(q)-.5))); }
-    else if(vPar.y>.5) st=mix(.45,1.25,smoothstep(.45,.55,fract((vUV.y+abs(vUV.x)*vHalf.x*.6)/34.)));
+    int bs=int(vPar.y+.5); float ax=abs(vUV.x);
+    if(bs==2){ vec2 q=vec2(vUV.x*vHalf.x,vUV.y)/11.; q=mat2(.707,-.707,.707,.707)*q; st=mix(.35,1.35,1.-smoothstep(.28,.42,length(fract(q)-.5))); }
+    else if(bs==1) st=mix(.45,1.25,smoothstep(.45,.55,fract((vUV.y+ax*vHalf.x*.6)/34.)));
+    else if(bs==3) st=.35+1.5*pow(1.-ax,1.6);
+    else if(bs==4) st=.18+1.5*pow(ax,5.);
+    else if(bs==5) st=.55+1.3*pow(.5+.5*cos((vUV.y*.012-uTime*2.2)*6.2832),7.);
+    else if(bs==6) st=mix(.4,1.5,smoothstep(.62,.7,fract((vUV.y-ax*vHalf.x*.9)/46.-uTime*.6)));
+    else if(bs==7) st=.5+1.1*smoothstep(.16,.0,abs(vUV.x-.55*sin(vUV.y*.03+uTime*3.)))+.5*smoothstep(.16,.0,abs(vUV.x+.55*sin(vUV.y*.03+uTime*3.)));
+    else if(bs==8){ vec2 q=abs(fract(vec2(vUV.x*vHalf.x,vUV.y)/20.)-.5); st=.4+1.1*smoothstep(.40,.47,max(q.x,q.y)); }
+    else if(bs==9) st=.7+.7*step(.5,h1(floor((vUV.x+1.)*4.)+floor(vUV.y/18.)*13.));
     float a=vCol.a*st*(1.+vPar.w*.7); vec4 f=vec4(vCol.rgb*a,a); float ea=vCol2.a*ed; c=(f*(1.-ea)+vec4(vCol2.rgb*ea,ea))*cov;
   }
   else if(s==8){ vec2 p=vUV/vHalf; float d=abs(p.y+.42-abs(p.x)*.86)-.24, w=fwidth(d); float a=clamp(.5-d/w,0.,1.)*clamp((1.-abs(p.x))/max(fwidth(p.x),1e-4)+.5,0.,1.)*vCol.a; c=vec4(mix(vCol.rgb,vCol2.rgb,clamp(p.y+.5,0.,1.))*a,a); }
@@ -50,15 +73,29 @@ void main(){
   else if(s==13){ float gs=vPar.y; vec2 q=mat2(.9063,-.4226,.4226,.9063)*vUV; vec2 id=floor(q/gs)+.5, f=q-id*gs; vec2 cc=(id*gs)*mat2(.9063,-.4226,.4226,.9063); float r=length(cc/vHalf); float k=clamp(1.-abs(r-vPar.w)/.42,0.,1.)*vPar.z; float d=length(f)-gs*.62*k; float a=clamp(.5-d/max(fwidth(q.x),1e-4),0.,1.)*step(.02,k)*vCol.a*step(r,1.05); c=vec4(vCol.rgb*a,a); }
   else if(s==14){ vec2 p=vUV/vHalf; float w=fwidth(p.x), d=min(abs(length(p)-.56)-vPar.y,min(abs(p.x),abs(p.y))-vPar.y*.8); float a=clamp(.5-d/w,0.,1.)*vCol.a*step(max(abs(p.x),abs(p.y)),1.); c=vec4(vCol.rgb*a,a); }
   else if(s==15){ vec2 p=mat2(.707,-.707,.707,.707)*vUV; float d=min(abs(p.x),abs(p.y))-vPar.y; d=max(d,length(vUV)-vHalf.x); float a=clamp(.5-d/fwidth(d),0.,1.)*vCol.a; c=vec4(vCol.rgb*a,a); }
+  else if(s==27){ vec2 p=vUV/vHalf; float r=length(p), a=atan(p.y,p.x)/6.2832+.5, k=floor(a*vPar.y), h=h1(k+vPar.w), e=abs(fract(a*vPar.y)-.5)*2.; float a1=smoothstep(.5+.4*h,.0,e)*smoothstep(1.,vPar.z*.4,r)*smoothstep(vPar.z-.35,vPar.z,r)*(.35+.65*h)*vCol.a; c=vec4(mix(vCol2.rgb,vCol.rgb,r)*a1,a1); }
+  else if(s==28){ vec2 p=vUV/vHalf; float y=p.y*5., i=floor(y), f=fract(y), x=mix(h1(i+vPar.w),h1(i+1.+vPar.w),f)-.5; float dd=abs(p.x-x*vPar.y), a=(smoothstep(.09,.02,dd)+.4*exp(-dd*9.))*smoothstep(1.,.7,abs(p.y))*vCol.a; c=vec4(mix(vCol.rgb,vec3(1.),smoothstep(.09,.02,dd))*a,a); }
+  else if(s==29){ vec2 p=vUV/vHalf; float w=.62*sqrt(max(0.,1.-p.x*p.x))*(.72+.34*p.x), d=max(abs(p.y)-w,.2-length((p-vec2(1.02,0.))*vec2(1.,1.5))); if(abs(p.x)>1.) d=1.; float a=clamp(.5-d/max(fwidth(p.x)*1.5,1e-3),0.,1.)*vCol.a; c=vec4(mix(vCol2.rgb,vCol.rgb,.55+.45*p.x)*a,a); }
+  else if(s==30){ float r=length(vUV/vHalf), k=vPar.y; float a=(smoothstep(k-vPar.z,k,r)*step(r,k)*.9+smoothstep(k+.03,k,r)*smoothstep(k-.05,k-.01,r))*vCol.a; c=vec4(mix(vCol.rgb,vec3(1.),smoothstep(k-.06,k,r)*.7)*a,a); }
   else {
-    float d, my=min(vHalf.x,vHalf.y);
-    if(s==1) d=box(vUV,vHalf,min(vPar.y,my)); else if(s==3){ vec2 q=abs(vUV)/vHalf; d=(q.x+q.y-1.)*my*.72; } else if(s==5) d=hex(vUV,vHalf.x*.9); else d=length(vUV)-vHalf.x;
+    float d, my=min(vHalf.x,vHalf.y); vec2 p=vUV; int sf=int(vPar.z); float eg=fract(vPar.z)*1.02;
+    if(s==1) d=box(p,vHalf,min(vPar.y,my)); else if(s==3){ vec2 q=abs(p)/vHalf; d=(q.x+q.y-1.)*my*.72; } else if(s==5) d=hex(p,vHalf.x*.9);
+    else if(s==16){ p.x+=p.y*.6; d=box(p,vHalf-vec2(my*.55,0.),min(vPar.y*.5,my)); } else if(s==17){ vec2 q=abs(p); d=max(q.y-vHalf.y,(q.x+q.y*1.15-vHalf.x)*.656); } else if(s==18){ vec2 q=abs(p); d=max(box(p,vHalf,0.),(q.x+q.y-(vHalf.x+vHalf.y-my*.8))*.707); }
+    else if(s>=19&&s<=26) d=shp(s,p,vHalf.x); else d=length(p)-vHalf.x;
     if(s==4){ float th=vPar.y; d=abs(d+th)-th; }
-    float w=max(fwidth(d),1e-4), f=clamp(.5-d/w,0.,1.), k=vUV.y/vHalf.y;
-    vec3 col=mix(vCol.rgb,vCol2.rgb,smoothstep(-.3,1.,k)); col+=vec3(.28)*smoothstep(.15,1.,-k)*(s==4?0.:1.);
-    float bw=max(my*.15,w*1.1); float b=smoothstep(-bw-w,-bw+w,d); col=mix(col,vec3(1.),b*vPar.z);
-    float pad=vHalf.y*1.1+3., g=pow(clamp(1.-max(d,0.)/pad,0.,1.),2.6)*vPar.w*vCol.a;
-    c=vec4(col*f*vCol.a+vCol.rgb*g*(1.-f)*.75,f*vCol.a);
+    float w=max(fwidth(d),1e-4), f=clamp(.5-d/w,0.,1.), k=p.y/vHalf.y, kx=p.x/vHalf.x, fa=1., rim=1.; vec3 C1=vCol.rgb, C2=vCol2.rgb, col; float bw=max(my*.15,w*1.1);
+    if(sf==0){ col=mix(C1,C2,smoothstep(-.3,1.,k)); col+=vec3(.28)*smoothstep(.15,1.,-k)*(s==4?0.:1.); }
+    else if(sf==1) col=C1;
+    else if(sf==2){ col=mix(C1,vec3(1.),.22+.5*smoothstep(-.25,-.55,k)*smoothstep(-.98,-.8,k)); fa=.42+.4*smoothstep(-.2,-.6,k); }
+    else if(sf==3){ float m=.5+.5*cos(k*5.6+.7); col=mix(C2*.55,mix(C1,vec3(1.),.62),m*m)+vec3(.35)*smoothstep(.10,.0,abs(k+.52)); }
+    else if(sf==4){ col=C1; fa=.14; bw=max(my*.24,w*1.5); }
+    else if(sf==5){ float z=smoothstep(.44,.5,abs(fract((p.x+p.y)/(my*2.2))-.5)*2.); z=smoothstep(.4,.6,abs(fract((p.x+p.y)/(my*2.4))-.5)*2.); col=mix(C1,mix(C1,vec3(1.),.78),z)*(1.05-.2*k); }
+    else if(sf==6){ float q=abs(kx)+abs(k); float fc=(k<0.?.25:-.12)+(kx<0.?.12:-.10); col=mix(C1,vec3(1.),clamp(.12+fc,0.,1.))*(1.+min(0.,fc)*1.6); col=mix(col,mix(C1,vec3(1.),.55),smoothstep(.62,.56,q)); col+=vec3(.6)*smoothstep(.06,.0,abs(q-.59)); }
+    else if(sf==7){ vec2 u=floor(p/(my*.5)); float m=mod(u.x+u.y,2.); col=mix(C1,C2,.75*m)+vec3(.35)*step(k,-.5); }
+    else { vec3 h=.5+.5*cos(6.2832*(p.x*.006+p.y*.02+uTime*.25+vec3(0.,.33,.67))); col=mix(C1,h,.8)+vec3(.3)*smoothstep(.0,1.,-k); }
+    float b=smoothstep(-bw-w,-bw+w,d); vec3 rc=sf==4?mix(C1,vec3(1.),smoothstep(-bw*.1,-bw*.5,d)*smoothstep(-bw*.95,-bw*.6,d)):vec3(1.); float re=sf==4?1.:sf==2?max(eg,.75):eg; col=mix(col,rc,b*re); fa=mix(fa,1.,b*min(1.,re*1.2));
+    float pad=vHalf.y*1.1+3., g=pow(clamp(1.-max(d,0.)/pad,0.,1.),2.6)*vPar.w*vCol.a*(sf==4?1.7:1.);
+    c=vec4(col*f*fa*vCol.a+vCol.rgb*g*(1.-f)*.75,f*fa*vCol.a);
   }
   o=vec4(c.rgb,c.a*(1.-add));
 }`;
@@ -130,7 +167,7 @@ export class Atlas {
   text(s, px, font) {
     px = Math.max(8, Math.round(px / 4) * 4); const key = font + px + '|' + s; let r = this.map.get(key);
     if (r) return r;
-    const cx = this.cx, f = `${px}px ${font}`; cx.font = f;
+    const cx = this.cx, f = font.includes('%px') ? font.replace('%px', px + 'px') : `${px}px ${font}`; cx.font = f;
     const m = cx.measureText(s || ' '), pad = Math.ceil(px * 0.08) + 2, L = Math.ceil(Math.max(0, m.actualBoundingBoxLeft || 0)), adv = m.width;
     const w = Math.min(this.size - 8, Math.ceil(Math.max(adv, m.actualBoundingBoxRight || 0)) + L + pad * 2), h = Math.ceil(px * 1.28) + pad * 2;
     const at = this.place(w, h); if (!at) return this.map.get(font + px + '| ') || { u0: 0, v0: 0, u1: 0, v1: 0, w: 0, h: 0, adv: 0, ox: 0, px };

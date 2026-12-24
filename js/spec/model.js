@@ -29,10 +29,10 @@ export const D_NOTE = {
   w: 3, weight: 1, life: 1, combo: true,
   hold: 'follow', tick: 0.5, tickWeight: 0.2, grace: 120, tail: 'keep', tailDir: 'any', tailWin: 2, bodyArea: 0.7, relay: true, mashRate: 8,
   look: {
-    shape: 'bar', color: '#23c8ff', color2: '', h: 1, round: 0.35, edge: 0.85, core: 'line', glow: 0.5, icon: 'none', img: null,
+    shape: 'bar', surf: 'gloss', color: '#23c8ff', color2: '', h: 1, round: 0.35, edge: 0.85, core: 'line', glow: 0.5, icon: 'none', img: null,
     body: { color: '', alpha: 0.42, edge: 0.9, w: 1, style: 'flat' }, relay: 'diamond', tail: 'bar',
   },
-  se: 'tap', seTail: 'release', seTick: 'tick', fx: 'plates', fxSize: 1,
+  se: 'tap', seTail: 'release', seTick: 'tick', fx: 'burst', fxSize: 1,
   move: { x: '', y: '', s: '', r: '', a: '' },
 };
 /** ノーツの動きの式で使える変数。 */
@@ -59,10 +59,10 @@ export const D_SPEC = {
   score: { max: 1000000, comboRate: 0, ranks: [{ name: 'S+', at: 0.99 }, { name: 'S', at: 0.97 }, { name: 'A', at: 0.92 }, { name: 'B', at: 0.85 }, { name: 'C', at: 0.7 }, { name: 'D', at: 0 }] },
   life: { on: true, max: 100, init: 100, clear: 1, dead: 'go' },
   look: {
-    theme: 'light', bg: 'print', bgImg: null, bright: 0.5, c1: '#00b4f0', c2: '#ff2e93', c3: '#ffe500',
-    lane: '#07080c', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true,
+    theme: 'light', bg: 'gate', bgImg: null, bright: 0.6, c1: '#2f9bff', c2: '#ff4f93', c3: '#ffd21f',
+    lane: '#050814', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true,
   },
-  hud: { comboX: 0.5, comboY: 0.36, comboS: 1, judgeX: 0.5, judgeY: 0.6, judgeS: 1, judgeAt: 'fixed', score: true, life: true, fastSlow: true },
+  hud: { comboX: 0.5, comboY: 0.36, comboS: 1, judgeX: 0.5, judgeY: 0.6, judgeS: 1, judgeAt: 'fixed', score: true, life: true, fastSlow: true, font: 'auto', judgeFx: 'pop' },
   speed: { def: 10, base: 5, bpm: false },
   keys: [], keyFlick: true,
   sounds: [],
@@ -75,8 +75,19 @@ const str = (v, d = '', n = 200) => (typeof v === 'string' ? v.slice(0, n) : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 export const dataUrl = (v, kind) => (typeof v === 'string' && v.startsWith(`data:${kind}/`) && !v.startsWith('data:image/svg') ? v : null);
 
+/** 中継点の種類。なし=見える中継点、hide=見えないが判定はある、shape=曲げるだけで判定しない、on=道のりを変えずに線の上へ乗せる */
+export const RELAYS = ['hide', 'shape', 'on'];
 export const TRIGS = ['press', 'touch', 'release', 'flick', 'avoid', 'none'];
-export const SHAPES = ['bar', 'block', 'circle', 'ring', 'diamond', 'arrow', 'hex', 'img'];
+export const SHAPES = ['bar', 'block', 'pill', 'slab', 'blade', 'cut', 'circle', 'ring', 'square', 'diamond', 'hex', 'tri', 'star', 'heart', 'plus', 'moon', 'flower', 'gear', 'drop', 'arrow', 'img'];
+export const SHAPE_NAMES = ['横長のバー', '厚いブロック', '丸い帯', '斜めの帯', 'とがった帯', '角を落とした帯', '円', '輪', '四角', 'ひし形', '六角形', '三角', '星', 'ハート', '十字', '三日月', '花', '歯車', 'しずく', '矢印', '画像'];
+/** 表面の質感。 */
+export const SURFS = [['gloss', 'つや'], ['flat', '無地'], ['glass', 'ガラス'], ['metal', '金属'], ['neon', 'ネオン管'], ['candy', 'しましま'], ['gem', '宝石'], ['pixel', 'ドット絵'], ['holo', '虹色']];
+export const CORES = [['none', 'なし'], ['line', '線'], ['ends', '両端の印'], ['split', '中央の切れ目'], ['dot', '点'], ['double', '2つの点'], ['diamond', 'ひし形'], ['star', '星'], ['tri', '三角'], ['ring', '輪'], ['cross', 'バツ'], ['plates', '3色の線']];
+export const BODIES = [['flat', '無地'], ['core', '中心が明るい'], ['edge', 'ふちが明るい'], ['flow', '光が流れる'], ['chev', '矢羽根が流れる'], ['wave', '波がからむ'], ['stripe', 'しま'], ['grid', '格子'], ['block', 'モザイク'], ['dots', '網点']];
+export const RELAY_LOOKS = [['diamond', 'ひし形'], ['bar', '横棒'], ['star', '星'], ['ring', '輪'], ['dot', '点'], ['none', 'なし']];
+/** 判定・コンボ・点数の書体。 */
+export const FONTS = [['auto', '画面のデザインに合わせる'], ['Kanit', '太い斜体'], ['BarlowC', '細長い斜体'], ['Exo2', '近未来の斜体'], ['SairaC', '細長い角'], ['Titil', '太い角丸'], ['Oxanium', '角ばった電子'], ['Chakra', '機材の表示'], ['Goldman', '横長の近未来'], ['Squada', '縦長の細字'], ['Marcellus', '碑文'], ['BodoniM', '細い飾り文字'], ['SM', '明朝'], ['WD', '細長いゴシック']];
+export const JUDGE_FX = [['pop', 'はずむ'], ['slide', '横から入る'], ['stamp', '押しつける'], ['split', '色がずれる'], ['glow', '光る'], ['outline', 'ふちどり']];
 
 export function normNote(n) {
   const r = merge(D_NOTE, n);
@@ -88,7 +99,7 @@ export function normNote(n) {
   r.weight = num(r.weight, 1, 0, 100); r.tickWeight = num(r.tickWeight, 0.2, 0, 100); r.life = num(r.life, 1, 0, 100);
   r.tick = num(r.tick, 0.5, 0, 64); r.grace = num(r.grace, 120, 0, 2000); r.mashRate = num(r.mashRate, 8, 0.5, 40);
   r.area = isNum(r.area) ? clamp(r.area, 0, 64) : null; r.bodyArea = num(r.bodyArea, 0.7, 0, 64);
-  r.look.shape = oneOf(r.look.shape, SHAPES, 'bar');
+  r.look.shape = oneOf(r.look.shape, SHAPES, 'bar'); r.look.surf = oneOf(r.look.surf, SURFS.map((q) => q[0]), 'gloss');
   r.look.color = hex(r.look.color, '#23c8ff'); r.look.color2 = hex(r.look.color2, ''); r.look.img = dataUrl(r.look.img, 'image');
   r.look.body.color = hex(r.look.body.color, '');
   for (const k of ['h', 'glow', 'edge', 'round']) r.look[k] = num(r.look[k], D_NOTE.look[k], 0, 10);
@@ -200,7 +211,8 @@ export function normChart(c = {}) {
     if (n.n) o.n = Math.round(num(n.n, 0, 0, 15));
     if (n.y) o.y = Math.round(num(n.y, 0, 0, 31));
     if (n.e) o.e = str(n.e, 'linear', 20);
-    if (Array.isArray(n.p) && n.p.length) o.p = n.p.slice(0, 2000).map((q) => ({ t: Math.max(0, Math.round(num(q.t, 0))), x: num(q.x, o.x, -64, 64), w: num(q.w, o.w, 0.05, 64), ...(q.e ? { e: str(q.e, 'linear', 20) } : {}), ...(q.k === 'shape' ? { k: 'shape' } : {}) })).sort((a, b) => a.t - b.t);
+    if (Array.isArray(n.p) && n.p.length) o.p = n.p.slice(0, 2000).map((q) => ({ t: Math.max(0, Math.round(num(q.t, 0))), x: num(q.x, o.x, -64, 64), w: num(q.w, o.w, 0.05, 64), ...(q.e ? { e: str(q.e, 'linear', 20) } : {}), ...(RELAYS.includes(q.k) ? { k: q.k } : {}) })).sort((a, b) => a.t - b.t);
+    if (o.p?.length && o.p[o.p.length - 1].k) delete o.p[o.p.length - 1].k; // 終わりの点は種類を持たない
     if (n.v && typeof n.v === 'object') { const v = {}; for (const [k, x] of Object.entries(n.v)) if (isNum(x)) v[k] = x; if (Object.keys(v).length) o.v = v; }
     r.notes.push(o);
   }

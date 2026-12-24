@@ -40,7 +40,7 @@ export async function makeSource(a, { host } = {}) {
 
 // ---- 試聴 ----
 let cur = null, seq = 0;
-export function stopPreview() { seq++; if (cur) { cur.src.dispose(); cur = null; } G.beat = null; }
+export function stopPreview() { seq++; if (cur) { cur.src.dispose(); cur = null; } G.beat = G.beatN = null; }
 export async function preview(song) {
   if (cur?.id === song.id) return; stopPreview(); const me = seq, a = song.audio; if (a.type !== 'builtin' && a.type !== 'file') return;
   await new Promise((r) => setTimeout(r, 260)); if (me !== seq || !audio.ready) return;
@@ -48,6 +48,7 @@ export async function preview(song) {
   const src = new BufferMusic(o.buffer, { gain: (a.gain ?? 1) * 0.8, head: o.head }), T = new Timing(song.charts[0]?.timing), off = song.charts[0]?.offset || 0, p = Math.min(a.preview || 0, Math.max(0, src.duration - 5));
   cur = { id: song.id, src }; const go = () => { src.play(p, 0.03); const g = src.g.gain, c = audio.ctx.currentTime, v = src.gain; g.setValueAtTime(0, c); g.linearRampToValueAtTime(v, c + 0.5); };
   go(); const tm = setInterval(() => { if (cur?.src !== src) return clearInterval(tm); if (document.hidden) return stopPreview(); if (src.time(perf()) > p + 18 || src.state === 'ended') go(); }, 300);
+  G.beatN = () => (cur?.src === src ? Math.max(0, T.tick(src.time(perf()) - off) / 1920) : 0);
   G.beat = () => { if (cur?.src !== src || src.state !== 'playing') return 0; const b = T.tick(src.time(perf()) - off) / 1920; return Math.exp(-(b - Math.floor(b)) * 4); };
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });

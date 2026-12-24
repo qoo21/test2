@@ -2,19 +2,51 @@
 import { clamp, hexRgb, lerp, TAU } from '../core/util.js';
 import { sampleAt } from '../game/compile.js';
 import { MOVE_VARS } from '../spec/model.js';
-import { Atlas, Batch, padOf, Post, rgba, SH } from './gl.js';
-import { Background, driftShapes } from './background.js';
+import { Atlas, Batch, padOf, Post, rgba, SH, SURF } from './gl.js';
+import { Background } from './background.js';
 
-export const NUM_FONT = '"Dela Gothic One","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif';
-export const UI_FONT = '"LINE Seed JP","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif';
+export let NUM_FONT = 'italic 800 %px "Kanit","MPX","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif';
+const WEIGHT = { Kanit: 'italic 800', BarlowC: 'italic 800', Exo2: 'italic 700', SairaC: '900', Titil: '900', Oxanium: '800', Chakra: '700', Goldman: '700', Squada: '400', Marcellus: '400', BodoniM: '800', SM: '800', WD: '400' };
+/** 仕様で選んだ書体。'auto' は画面のデザインに合わせる。%px を大きさに置き換えて使う。 */
+export const hudFont = (spec) => { const k = spec?.hud?.font; return WEIGHT[k] ? `${WEIGHT[k]} %px "${k}",${NUM_FONT.slice(NUM_FONT.indexOf('%px') + 4)}` : NUM_FONT; };
+/** 数字と判定の書体。画面のデザインと仕様で決まる。 */
+export const setNumFont = (f) => { NUM_FONT = f; };
 const RAD = Math.PI / 180, WHITE = [1, 1, 1];
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a || 1e-9), 0, 1); return t * t * (3 - 2 * t); };
 const P = [0, 0, 1], S2 = [0, 0];
+/** 横長の形。ノーツの幅いっぱいに描く。 */
+const BARS = new Set(['bar', 'block', 'pill', 'slab', 'blade', 'cut']);
+const SHAPE = { bar: SH.BOX, block: SH.BOX, pill: SH.BOX, slab: SH.SLAB, blade: SH.BLADE, cut: SH.CUT, img: SH.BOX, circle: SH.CIRCLE, ring: SH.RING, diamond: SH.DIAMOND, hex: SH.HEX, arrow: SH.CHEV, square: SH.BOX, star: SH.STAR, heart: SH.HEART, tri: SH.TRI, plus: SH.PLUS, moon: SH.MOON, flower: SH.FLOWER, gear: SH.GEAR, drop: SH.DROP };
+const SDF = new Set([SH.BOX, SH.CIRCLE, SH.DIAMOND, SH.RING, SH.HEX, SH.SLAB, SH.BLADE, SH.CUT, SH.STAR, SH.HEART, SH.TRI, SH.PLUS, SH.MOON, SH.FLOWER, SH.GEAR, SH.DROP]);
+const BODY = { flat: 0, stripe: 1, dots: 2, core: 3, edge: 4, flow: 5, chev: 6, wave: 7, grid: 8, block: 9 };
 
 function hueRot(c, deg) {
   const a = deg * RAD, cs = Math.cos(a), sn = Math.sin(a), k = 0.57735, d = (c[0] + c[1] + c[2]) * k * k * (1 - cs);
   return [clamp(c[0] * cs + k * (c[2] - c[1]) * sn + d, 0, 1), clamp(c[1] * cs + k * (c[0] - c[2]) * sn + d, 0, 1), clamp(c[2] * cs + k * (c[1] - c[0]) * sn + d, 0, 1)];
 }
+
+/** 当たったときの効果。beam=光の柱の高さ、p=[数, 形, 速さ, 落ち方, 寿命, 大きさ, 回り方, 上向きか]、draw=広がる図形。 */
+const ringSet = (o, r0, r1, th) => { const r = o.hh * (r0 + (r1 - r0) * o.eo) * o.S * 1.5; o.Q(SH.RING, 0.95, Math.max(1, r * th * o.q), 0, 0, o.hot, o.q, o.X, o.Y, r, r, 3); };
+const FX = {
+  plates: { beam: 0.3, beamA: 0.34, p: [9, undefined, 380, 900, 0.45, 2.6], draw(o) { const d = [0, 1.5, 5, 10, 14][Math.min(4, o.f.tier)] * o.u + Math.max(0, 1 - o.a / 0.075) * 15 * o.S; for (let i = 0; i < 3; i++) { const an = i * 2.094 + 0.5, x = o.X + Math.cos(an) * d, y = o.Y + Math.sin(an) * d * 0.7; if (!o.bar) { const r = o.hh * (0.8 + 0.9 * o.eo) * o.S; o.Q(SH.RING, 0.95, Math.max(1, r * 0.09 * o.q), 0, 0, o.C[i], o.q, x, y, r, r, 3); } else { const h = o.hh * (0.42 + 0.4 * o.eo) * o.S * (o.small ? 0.6 : 1); o.Q(SH.BOX, 0.95, h, 0, 0.3, o.C[i], o.q * 0.8, x, y, o.hw * (1 + 0.1 * o.eo * o.S), h, padOf(h) * 0.5); } } } },
+  ring: { beam: 0.22, beamA: 0.3, p: [5, undefined, 300, 900, 0.4, 2.4], draw(o) { ringSet(o, 0.7, 2.6, 0.12); if (!o.small) ringSet(o, 0.4, 1.7, 0.07); } },
+  dots: { beam: 0.2, beamA: 0.25, draw(o) { const R = (o.hh * 2 + (o.bar ? Math.min(o.hw, o.hh * 5) * 0.35 : 0)) * o.S; o.Q(SH.HALFTONE, 0.9, clamp(R * 0.13, 5, 13), o.q * (o.f.top ? 0.95 : 0.7), 0.25 + 0.7 * o.eo, o.hot, 0.8, o.X, o.Y, o.bar ? o.hw + R * 0.45 : R, R * (o.bar ? 0.85 : 1)); } },
+  burst: { beam: 0.34, beamA: 0.4, p: [14, undefined, 560, 1100, 0.45, 3], draw(o) { const r = (o.hw * 0.5 + o.hh * 2.6) * (0.55 + 0.6 * o.eo) * o.S; o.Q(SH.RAYS, 0.95, 22, 0.55 + 0.4 * o.eo, o.f.rnd, o.hot, o.q, o.X, o.Y, r, r, 0, 0, WHITE); if (!o.small) o.Q(SH.DOT, 0.95, 0, 0, 0, WHITE, o.q * o.q, o.X, o.Y, o.hw * 0.9 + o.hh, o.hh * 1.5); } },
+  pillar: { beam: 0.75, beamA: 0.7, p: [8, undefined, 700, -200, 0.6, 2.4], draw(o) { o.Q(SH.LINE, 0.9, 1.6 * o.q, 1.2, 0.4, WHITE, o.q, o.X, o.Y, o.hw * (1 + 0.35 * o.eo), 16 * o.S); } },
+  shock: { beam: 0.12, beamA: 0.25, p: [4, undefined, 320, 700, 0.35, 2.4], draw(o) { const r = (o.hw * 0.55 + o.hh * 2.4) * (0.4 + 0.9 * o.eo) * o.S; o.Q(SH.SHOCK, 0.85, 0.94, 0.5 * o.q + 0.06, 0, o.hot, o.q * 0.9, o.X, o.Y, r * (o.bar ? 1.5 : 1), r * (o.bar ? 0.62 : 1)); } },
+  shard: { beam: 0.2, beamA: 0.35, p: [13, SH.TRI, 520, 1250, 0.6, 6.5, 14], draw(o) { if (o.p < 0.4) o.Q(SH.BOX, 0.9, 3, 1, 0.8, o.hot, 1 - o.p * 2.5, o.X, o.Y, o.bar ? o.hw * (1 + 0.06 * o.eo) : o.hh * 1.2, o.hh * (o.bar ? 0.6 : 1.2), 8); } },
+  petal: { beam: 0.2, beamA: 0.22, p: [12, SH.PETAL, 330, 190, 1.0, 8, 7], draw(o) { ringSet(o, 0.5, 2, 0.06); } },
+  bubble: { beam: 0.1, beamA: 0.2, p: [11, SH.RING, 260, -260, 0.9, 7, 0], draw(o) { ringSet(o, 0.6, 1.9, 0.1); } },
+  star: { beam: 0.26, beamA: 0.3, p: [12, SH.STAR, 480, 700, 0.75, 7, 9], draw(o) { const r = o.hh * 2.6 * (0.6 + 0.6 * o.eo) * o.S; o.Q(SH.STAR, 0.8, 0, 0, 0.5, o.hot, o.q * 0.8, o.X, o.Y, r, r, padOf(r), o.a * 3); } },
+  note: { beam: 0.22, beamA: 0.3, p: [5, SH.GLYPH, 380, 240, 0.9, 8, 0], draw(o) { ringSet(o, 0.5, 2.1, 0.08); } },
+  pixel: { beam: 0.24, beamA: 0.35, p: [16, SH.BOX, 520, 1300, 0.55, 5, 0], draw(o) { const s = o.hh * (1.1 + 2.0 * Math.round(o.eo * 4) / 4) * o.S; o.Q(SH.BOX, 0.7, 0, 1, 0, [0, 0, 0], 0, o.X, o.Y, 1, 1); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) o.Q(SH.QUAD, 0.8, 0, 0, 0, o.hot, o.q, o.X + i * (s + (o.bar ? o.hw * 0.5 : 0)), o.Y + j * s, 4 * o.S * (0.5 + o.q), 4 * o.S * (0.5 + o.q)); } },
+  bolt: { beam: 0.3, beamA: 0.3, p: [6, undefined, 620, 500, 0.3, 2.4], draw(o) { const n = o.small ? 1 : 3; for (let i = 0; i < n; i++) { const H = o.hh * (5 + i * 1.5) * o.S, r = o.f.rnd + i * 7 + Math.floor(o.a * 26); o.Q(SH.BOLT, 0.9, 0.9, 0, r, o.hot, o.q, o.X + (n > 1 ? (i - 1) * Math.min(o.hw * 0.7, o.hh * 3) : 0), o.Y - (o.bar ? H * 0.8 : 0), o.hh * 1.5, H, 0, o.bar ? 0 : i * 2.1); } o.Q(SH.LINE, 0.9, 1.5, 1, 0.3, WHITE, o.q, o.X, o.Y, o.bar ? o.hw : o.hh, 13); } },
+  cross: { beam: 0.16, beamA: 0.3, p: [4, undefined, 360, 500, 0.35, 2.4], draw(o) { const L1 = (o.hw + o.hh * 5) * (0.6 + 0.6 * o.eo) * o.S; o.Q(SH.LINE, 0.95, 1.8 * o.q, 1.1, 0.95, WHITE, o.q, o.X, o.Y, L1, 12, 0, 0, o.hot); o.Q(SH.LINE, 0.95, 1.8 * o.q, 1.1, 0.95, WHITE, o.q, o.X, o.Y, o.hh * 5 * o.S, 12, 0, Math.PI / 2, o.hot); } },
+  ink: { beam: 0, beamA: 0, p: [18, SH.DROP, 520, 1500, 0.55, 5, 0], draw(o) { const r = o.hh * (1.4 + 1.6 * o.eo) * o.S; for (let i = 0; i < 5; i++) { const an = o.f.rnd + i * 1.257, d = r * (0.5 + 0.35 * Math.sin(o.f.rnd * 3 + i * 5)); o.Q(SH.CIRCLE, 0.2, 0, 0, 0, o.col, o.q * 0.85, o.X + Math.cos(an) * d * (o.bar ? 1.6 : 1), o.Y + Math.sin(an) * d * 0.7, r * (0.22 + 0.1 * (i % 3)), r * (0.22 + 0.1 * (i % 3)), 1); } } },
+  firework: { beam: 0.4, beamA: 0.3, p: [22, undefined, 640, 620, 0.7, 2.6, 0, 0], draw(o) { ringSet(o, 0.4, 3, 0.05); } },
+  square: { beam: 0.18, beamA: 0.28, p: [5, SH.BOX, 340, 800, 0.5, 5, 9], draw(o) { for (let i = 0; i < (o.small ? 1 : 2); i++) { const s = o.hh * (1 + (1.6 + i) * o.eo) * o.S; for (const [dx, dy, w, h] of [[0, -1, 1, 0], [0, 1, 1, 0], [-1, 0, 0, 1], [1, 0, 0, 1]]) { const e = Math.max(1.2, 3.2 * o.q); o.Q(SH.QUAD, 0.9, 0, 0, 0, i ? o.C[1] : o.hot, o.q, o.X + dx * s, o.Y + dy * s, w ? s : e, h ? s : e, 0, 0); } } } },
+};
+export const FX_LIST = [['burst', '火花'], ['pillar', '光の柱'], ['shock', '衝撃波'], ['ring', '輪'], ['shard', '破片'], ['bolt', '稲妻'], ['star', '星くず'], ['petal', '花びら'], ['bubble', '泡'], ['note', '音符が舞う'], ['firework', '花火'], ['cross', '十字の閃光'], ['square', '四角の波紋'], ['pixel', 'ドット絵'], ['ink', 'しぶき'], ['plates', '色ズレ'], ['dots', '網点'], ['none', 'なし']];
 
 export class Renderer {
   constructor(canvas, o = {}) {
@@ -36,7 +68,7 @@ export class Renderer {
   // ---- 仕様に合わせた色の準備 ----
   setSpec(spec, force) {
     if (this.spec === spec && !force) return;
-    this.spec = spec; const lk = spec.look, paper = lk.theme === 'paper';
+    this.spec = spec; this.nf = hudFont(spec); const lk = spec.look, paper = lk.theme === 'paper';
     const ink = (h) => { const c = hexRgb(h); return paper ? [1 - c[0], 1 - c[1], 1 - c[2]] : c; };
     this.ink = ink; this.paper = paper; this.C = [ink(lk.c1), ink(lk.c2), ink(lk.c3)];
     this.styles = new Map();
@@ -49,16 +81,16 @@ export class Renderer {
     if (paper) this.tiers.forEach((t) => { if (t.color === '#ffffff') t.c = WHITE; });
     this.laneBg = hexRgb(lk.lane); this.railC = lk.rail === '#ffffff' ? WHITE : ink(lk.rail); this.lineC = lk.line === '#ffffff' ? WHITE : ink(lk.line);
     if (paper) this.laneBg = [0, 0, 0];
-    this.bg.setImage(lk.bg === 'image' ? lk.bgImg : null);
+    if (lk.bg === 'image') this.bg.image(lk.bgImg);
   }
   /** 使う文字を先に作っておき、プレイ中の引っかかりを防ぐ。 */
   prewarm(texts = []) {
-    if (this.atlas.full) this.atlas.reset();
+    if (this.atlas.full) this.atlas.reset(); this.nf = hudFont(this.spec); this.bg.ensure(this.spec.look.bg);
     const k = this.dpr, big = Math.round(96 * Math.min(2, k));
-    for (const c of '0123456789.%+-,') { this.atlas.text(c, big, NUM_FONT); this.atlas.text(c, Math.round(34 * k), NUM_FONT); }
-    for (const t of this.tiers) this.atlas.text(t.name, Math.round(46 * k), NUM_FONT);
-    for (const t of ['FAST', 'SLOW', 'COMBO', 'AUTO', 'READY', 'FULL COMBO', 'ALL ' + this.tiers[0].name]) this.atlas.text(t, Math.round(24 * k), NUM_FONT);
-    for (const t of texts) this.atlas.text(t.s, Math.round(40 * k * Math.min(2, t.size)), NUM_FONT);
+    for (const c of '0123456789.%+-,') { this.atlas.text(c, big, this.nf); this.atlas.text(c, Math.round(34 * k), this.nf); }
+    for (const t of this.tiers) this.atlas.text(t.name, Math.round(46 * k), this.nf);
+    for (const t of ['FAST', 'SLOW', 'COMBO', 'AUTO', 'READY', 'FULL COMBO', 'ALL ' + this.tiers[0].name]) this.atlas.text(t, Math.round(24 * k), this.nf);
+    for (const t of texts) this.atlas.text(t.s, Math.round(40 * k * Math.min(2, t.size)), this.nf);
   }
   reset() { this.fxs.length = 0; this.parts.length = 0; this.beamV = []; this.jt = null; this.jts = []; this.comboT = -9; this.low = 0; }
 
@@ -89,11 +121,11 @@ export class Renderer {
       st.loc(line, ri * Math.cos(q), ri * Math.sin(q), 1, P); b.v(P[0], P[1], P[2], uq, c); st.loc(line, ri * Math.cos(p), ri * Math.sin(p), 1, P); b.v(P[0], P[1], P[2], up, c);
     }
   }
-  set(shape, add, a, b, c, c1, a1, c2 = c1, a2 = a1) { this.b.setPar(shape + clamp(add, 0, 0.98) * 0.5, a, b, c, 1, 1, rgba(c1[0], c1[1], c1[2], a1), rgba(c2[0], c2[1], c2[2], a2)); }
+  set(shape, add, a, b, c, c1, a1, c2 = c1, a2 = a1) { if (SDF.has(shape)) b = (this.sf || 0) + clamp(b, 0, 1) * 0.98; this.b.setPar(shape + clamp(add, 0, 0.98) * 0.5, a, b, c, 1, 1, rgba(c1[0], c1[1], c1[2], a1), rgba(c2[0], c2[1], c2[2], a2)); }
 
   // ---- 文字 ----
   text(s, x, y, px, o = {}) {
-    const { align = 0.5, c = WHITE, a = 1, add = 0, font = NUM_FONT, shear = 0, sx = 1, res = px } = o;
+    const { align = 0.5, c = WHITE, a = 1, add = 0, font = this.nf || NUM_FONT, shear = 0, sx = 1, res = px } = o;
     const g = this.atlas.text(String(s), res * this.dpr, font), k = px / g.px, w = g.w * k, h = g.h * k, X = x - g.adv * k * align * sx - g.ox * k * sx;
     this.set(SH.GLYPH, add, 0, 0, 0, c, a); const b = this.b; b.hx = 1; b.hy = 1;
     const t = y - h / 2, bt = y + h / 2, st = shear * h * 0.5;
@@ -107,7 +139,7 @@ export class Renderer {
     this.text(s, x, y, px, o);
   }
   digits(n, x, y, px, o = {}) {
-    const s = String(n), res = o.res || 96, adv = this.atlas.text('0', res * this.dpr, NUM_FONT).adv * (px / this.atlas.text('0', res * this.dpr, NUM_FONT).px) * 0.98, w = adv * s.length, al = o.align ?? 0.5;
+    const s = String(n), res = o.res || 96, adv = this.atlas.text('0', res * this.dpr, this.nf).adv * (px / this.atlas.text('0', res * this.dpr, this.nf).px) * 0.98, w = adv * s.length, al = o.align ?? 0.5;
     let X = x - w * al; for (const ch of s) { this.plates(ch, X + adv / 2, y, px, o.d || 0, { ...o, align: 0.5, res }); X += adv; }
     return w;
   }
@@ -116,12 +148,12 @@ export class Renderer {
   /** ノーツ1つの頭。ローカル座標で描くので、どの舞台の形でも使える。 */
   head(line, sty, x, w, v, al, o) {
     const st = this.st, kind = st.st.kind, l = sty.l, size = o.size, dim = o.dim || 1, c = o.hue ? hueRot(o.c || sty.c, o.hue) : o.c || sty.c, c2 = o.c ? o.c.map((q) => q * 0.62) : o.hue ? hueRot(sty.c2, o.hue) : sty.c2;
-    const barLike = l.shape === 'bar' || l.shape === 'block' || (l.shape === 'img' && !sty.img);
+    const barLike = BARS.has(l.shape) || (l.shape === 'img' && !sty.img), round = l.shape === 'pill' ? 99 : l.round * 2;
     let X, Y, W = 1, hw, hh, R = 0, rot = o.rot * RAD, sc = 1, x0 = 0, x1 = 0;
     if (kind === 'ring') {
       const u = x + w / 2, a = (st.st.ringStart + (st.st.ringSweep * u) / st.st.lanes) * RAD; sc = st.scaleAt(v); R = st.ringR(v) + o.dy; X = R * Math.cos(a); Y = R * Math.sin(a);
       hh = (st.noteH * l.h * size * sc) / 2 * (barLike ? 0.42 : 1); hw = barLike ? hh * 2 : hh; if (!barLike || o.rot) rot += a + Math.PI / 2;
-      if (barLike) { this.set(SH.BOX, 0, hh * l.round * 2, l.edge, l.glow, c, al * dim, c2); const g = 0.06; this.arc(line, x + g, x + w - g, R, hh, padOf(hh)); }
+      if (barLike) { this.sf = SURF[l.surf] || 0; this.set(SHAPE[l.shape] || SH.BOX, 0, hh * round, l.edge, l.glow, c, al * dim, c2); this.sf = 0; const g = 0.06; this.arc(line, x + g, x + w - g, R, hh, padOf(hh)); }
     } else if (kind === 'panel') { const p = st.cellPos(x); X = p[0] + o.dx; Y = p[1] + o.dy; hw = hh = (st.noteH * l.h * size) / 2; } else {
       if (kind === 'scan') { X = st.xpx(x + w / 2) + o.dx; Y = lerp(st.top, st.bot, v) + o.dy; hh = (st.noteH * l.h * size) / 2; hw = barLike ? ((st.lx(x + w) - st.lx(x)) * st.cross) / 2 : hh; } else {
         const gap = Math.min(3, st.cross * 0.004); x0 = st.xpx(x) + gap + o.dx; x1 = st.xpx(x + w) - gap + o.dx; W = st.wv(v); X = (x0 + x1) / 2; Y = -(1 + st.k) * st.H * v + o.dy; hw = Math.max(1, (x1 - x0) / 2); hh = (st.noteH * l.h * size) / 2 * (l.shape === 'block' ? 1.5 : 1);
@@ -132,8 +164,8 @@ export class Renderer {
     if (kind === 'ring' && barLike) { /* 済 */ } else if (l.shape === 'img' && sty.img) {
       const g = sty.img, H = hh * 1.6, WW = barLike || hw > hh ? hw : H * g.ratio; this.set(SH.IMAGE, 0, 0, 0, 0, WHITE, al * dim); this.imgQuad(line, X, Y, W, Math.max(WW, hw), H, rot, g);
     } else {
-      const sh = { bar: SH.BOX, block: SH.BOX, img: SH.BOX, circle: SH.CIRCLE, ring: SH.RING, diamond: SH.DIAMOND, hex: SH.HEX, arrow: SH.CHEV }[l.shape];
-      if (sh === SH.CHEV) this.set(sh, 0, 0, 0, 0, c, al * dim, WHITE); else this.set(sh, 0, sh === SH.RING ? hh * 0.2 : hh * l.round * 2, l.edge, l.glow, c, al * dim, c2);
+      const sh = SHAPE[l.shape] || SH.BOX; this.sf = SURF[l.surf] || 0;
+      if (sh === SH.CHEV) this.set(sh, 0, 0, 0, 0, c, al * dim, WHITE); else this.set(sh, 0, sh === SH.RING ? hh * 0.2 : hh * round, l.edge, l.glow, c, al * dim, c2); this.sf = 0;
       if (kind === 'plane' && barLike && !rot) this.quadP(line, x0, x1, v, hh, pad); else this.quadL(line, X, Y, W, hw, hh, pad, rot);
     }
     if (al * dim < 0.12) return;
@@ -143,9 +175,9 @@ export class Renderer {
   imgQuad(line, X, Y, W, hw, hh, rot, g) { const st = this.st, b = this.b; b.hx = hw; b.hy = hh; const rx = Math.cos(rot), ry = Math.sin(rot); for (let i = 0; i < 4; i++) { const u = i === 0 || i === 3 ? -hw : hw, v = i < 2 ? -hh : hh; st.loc(line, X + u * rx - v * ry, Y + u * ry + v * rx, W, P); b.v(P[0], P[1], P[2], u < 0 ? g.u0 : g.u1, v < 0 ? g.v0 : g.v1); } }
   core(line, k, X, Y, W, hw, hh, rot, al, c, bar) {
     if (k === 'none') return;
-    if (k === 'line') { this.set(SH.BOX, 0, 9, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hw * 0.7, Math.max(0.8, hh * 0.17), 1.5, rot); } else if (k === 'dot') { this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); this.quadL(line, X, Y, W, hh * 0.45, hh * 0.45, 2, rot); } else if (k === 'double') {
+    if (k === 'star' || k === 'tri') { this.set(k === 'star' ? SH.STAR : SH.TRI, 0, 0, 0, 0, WHITE, al); this.sf = 0; const q = hh * (bar ? 1.05 : 0.62); this.quadL(line, X, Y, W, q, q, 2, rot); } else if (k === 'split') { this.set(SH.QUAD, 0, 0, 0, 0, [0.02, 0.03, 0.06], al * 0.85); this.quadL(line, X, Y, W, bar ? Math.max(2, hh * 0.22) : hh * 0.16, hh, 0, rot); } else if (k === 'ends') { for (const q of [-1, 1]) { this.set(SH.BOX, 0, 2, 0, 0, WHITE, al * 0.95); this.quadL(line, X + q * (hw - Math.max(3, hh * 0.45)) * Math.cos(rot), Y + q * (hw - Math.max(3, hh * 0.45)) * Math.sin(rot), W, Math.max(1.5, hh * 0.2), hh * 0.62, 1.5, rot); } } else if (k === 'line') { this.set(SH.BOX, 0, 9, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hw * 0.7, Math.max(0.8, hh * 0.17), 1.5, rot); } else if (k === 'dot') { this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); this.quadL(line, X, Y, W, hh * 0.45, hh * 0.45, 2, rot); } else if (k === 'double') {
       this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); for (const q of [-0.5, 0.5]) this.quadL(line, X + (bar ? hw * q * Math.cos(rot) : 0), Y + (bar ? hw * q * Math.sin(rot) : hh * q), W, hh * 0.5, hh * 0.5, 2, rot);
-    } else if (k === 'diamond') { const r = hh * 1.7; this.set(SH.DIAMOND, 0, 0, 0.9, 0.25, c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.4, rot); } else if (k === 'ring') { this.set(SH.RING, 0, hh * 0.07, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.6, hh * 0.6, 2, rot); this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.18, hh * 0.18, 2, rot); } else if (k === 'cross') { this.set(SH.CROSS, 0, hh * 0.2, 0, 0, WHITE, al * 0.9); this.quadL(line, X, Y, W, hh * 0.8, hh * 0.8, 1, rot); } else if (k === 'plates') {
+    } else if (k === 'diamond') { const r = Math.min(hh * 1.7, Math.max(hh * 0.72, hw * 0.8)); this.set(SH.DIAMOND, 0, 0, 0.9, 0.25, c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.4, rot); } else if (k === 'ring') { this.set(SH.RING, 0, hh * 0.07, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.6, hh * 0.6, 2, rot); this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.18, hh * 0.18, 2, rot); } else if (k === 'cross') { this.set(SH.CROSS, 0, hh * 0.2, 0, 0, WHITE, al * 0.9); this.quadL(line, X, Y, W, hh * 0.8, hh * 0.8, 1, rot); } else if (k === 'plates') {
       const t = Math.max(1, hh * 0.16); for (let i = 0; i < 3; i++) { this.set(SH.BOX, 0, 9, 0, 0, this.C[i], al); this.quadL(line, X, Y + (i - 1) * hh * 0.5, W, hw * 0.78, t, 1.5, rot); }
     }
   }
@@ -159,7 +191,7 @@ export class Renderer {
   body(n, sty, s, nowPos, al, o) {
     const st = this.st, kind = st.st.kind, S = n.S, m = S.length / 4, l = sty.l.body, k = n.spd / s.travel, col = o.hue ? hueRot(o.c && !sty.l.body.color ? o.c : sty.body, o.hue) : o.c && !sty.l.body.color ? o.c : sty.body, act = n.holding;
     const a = l.alpha * al * (o.dim || 1);
-    this.set(SH.BODY, act ? 0.25 : 0, { flat: 0, stripe: 1, dots: 2 }[l.style] || 0, l.edge > 0 ? 1.4 : 0, act ? 0.32 + 0.14 * Math.sin(this.time * 20) : 0, col, a, [lerp(col[0], 1, 0.55), lerp(col[1], 1, 0.55), lerp(col[2], 1, 0.55)], l.edge * al * (o.dim || 1));
+    this.set(SH.BODY, act ? 0.25 : 0, BODY[l.style] || 0, l.edge > 0 ? 1.4 : 0, act ? 0.32 + 0.14 * Math.sin(this.time * 20) : 0, col, a, [lerp(col[0], 1, 0.55), lerp(col[1], 1, 0.55), lerp(col[2], 1, 0.55)], l.edge * al * (o.dim || 1));
     const b = this.b, c1 = b.c1, c2 = b.c2; b.hx = 40; b.hy = 1;
     let have = false, pv = 0, lx = 0, ly = 0, lw = 1, rx = 0, ry = 0, rw = 1, py = 0;
     const narrow = l.w, fadeA = (v) => this.fade(v);
@@ -187,10 +219,11 @@ export class Renderer {
     this.sudden = clamp(ch.val('sudden', 0, t) + (s.opts.sudden || 0), 0, 1); this.hidden = clamp(ch.val('hidden', 0, t) + (s.opts.hidden || 0), 0, 1);
     const shake = ch.val('fx.shake', 0, t), split = Math.max(0, ch.val('fx.split', 0, t)), inv = clamp(this.paper ? 1 - ch.val('fx.invert', 0, t) : ch.val('fx.invert', 0, t), 0, 1), flash = clamp(ch.val('fx.flash', 0, t), 0, 1), dim = clamp(ch.val('fx.dim', 0, t), 0, 1);
     st.update(ch, t, shake * (s.opts.motion === false ? 0 : 1));
+    const mo = s.opts.motion !== false, scn = s.opts.bgScene && s.opts.bgScene !== 'auto' ? s.opts.bgScene : lk.bg;
+    const B = { style: scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: this.C, vp: this.vanish(st), img: scn === 'image' ? lk.bgImg : s.jacket, q, bright: lk.bright * 1.25 * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
     const usePost = q >= 2 || (q >= 1 && split > 0.02);
     if (usePost) { this.post ||= new Post(gl); this.post.resize(this.cv.width, this.cv.height); this.post.bind(); } else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); }
-    const en = clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4;
-    this.bg.draw({ style: lk.bg, pw: this.cv.width, ph: this.cv.height, dpr: this.dpr, time: this.time * ch.val('bg.speed', 0, t) * (s.opts.motion === false ? 0.15 : 1), beat: beat * (s.opts.motion === false ? 0.3 : 1), energy: en, bright: lk.bright * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t), gs: 12, colors: this.C, shapes: driftShapes(w, h, this.time * (s.opts.motion === false ? 0.2 : 1), beat, st.kind === 'ring' ? st.ax : st.R.x + st.R.w / 2) });
+    this.bg.blit(B);
     this.b.begin(w, h, this.atlas.tex, this.time); this.b.calls = 0;
     this.lanes(s, beat, 1 - dim * 0.6);
     if (s.hud !== false) this.comboHud(s);
@@ -231,10 +264,15 @@ export class Renderer {
       this.beams(s, i, al * vis);
       if (kind === 'plane' && lk.lineStyle !== 'none') {
         const ex = st.M.length > 1 && st.st.width >= 0.99 ? st.D * 1.3 : W2, g = 13 + beat * 8, thin = lk.lineStyle === 'thin';
-        if (!thin) for (const d of [[-3.5, this.C[0]], [3.5, this.C[1]]]) { this.set(SH.LINE, 0, 1.1, 0, 0, d[1], 0.75 * al * vis); this.quadL(i, d[0] * 0.8, d[0], 1, ex, 3.5, 0); }
-        this.set(SH.LINE, 0, thin ? 1 : 1.9, 0.5 + beat * 0.35, 0, this.lineC, al * vis, this.lineC, al * vis * 0.8); this.quadL(i, 0, 0, 1, ex, g, 0);
+        const ls = lk.lineStyle, H1 = st.noteH * 0.5;
+        if (ls === 'frame') { for (const y of [-H1, H1]) { this.set(SH.LINE, 0, 1.3, 0.5 + beat * 0.4, 0, this.lineC, al * vis, this.C[0], al * vis * 0.8); this.quadL(i, 0, y, 1, ex, 12, 0); } this.set(SH.QUAD, 0.4, 0, 0, 0, this.C[0], al * vis * (0.10 + 0.12 * beat)); this.quadL(i, 0, 0, 1, ex, H1, 0); if (st.st.div > 0) for (let j = 0; j <= n; j += st.st.div) { this.set(SH.QUAD, 0, 0, 0, 0, this.lineC, al * vis * 0.55); this.quadL(i, st.xpx(j), 0, 1, 0.8, H1, 0); } }
+        if (ls === 'double') for (const y of [-5, 5]) { this.set(SH.LINE, 0, 1.1, 0.4, 0, this.lineC, al * vis * 0.85, this.C[1], al * vis * 0.6); this.quadL(i, 0, y, 1, ex, 9, 0); }
+        if (ls === 'dash') { const m = Math.max(1, Math.round(n / Math.max(1, st.st.div || 1))) * 2, u = (ex * 2) / m; for (let j = 0; j < m; j++) { this.set(SH.BOX, 0, 3, 0, 0.8, this.lineC, al * vis * (0.75 + 0.25 * beat)); this.quadL(i, -ex + u * (j + 0.5), 0, 1, u * 0.32, 2, 6); } }
+        if (ls === 'glow') { this.set(SH.LINE, 0.5, 2.2, 1.6 + beat, 0, this.C[0], al * vis * 0.8, this.C[0], al * vis); this.quadL(i, 0, 0, 1, ex, 34 + beat * 14, 0); }
+        if (ls === 'bar' || ls === 'dots' || !['glow', 'frame', 'double', 'dash', 'thin'].includes(ls)) for (const d of [[-3.5, this.C[0]], [3.5, this.C[1]]]) { this.set(SH.LINE, 0, 1.1, 0, 0, d[1], 0.75 * al * vis); this.quadL(i, d[0] * 0.8, d[0], 1, ex, 3.5, 0); }
+        if (!['frame', 'double', 'dash'].includes(ls)) { this.set(SH.LINE, 0, thin ? 1 : 1.9, 0.5 + beat * 0.35, 0, this.lineC, al * vis, this.lineC, al * vis * 0.8); this.quadL(i, 0, 0, 1, ex, g, 0); }
         if (lk.lineStyle === 'dots') for (let j = 0; j <= n; j += Math.max(1, st.st.div)) { this.set(SH.DIAMOND, 0, 0, 0, 0, this.lineC, al * vis); this.quadL(i, st.xpx(j), 0, 1, 5, 5, 2); }
-        if (lk.marks && st.vert) for (const sg of [-1, 1]) { const r = 11, X = sg * (W2 + 17); st.loc(i, X, 0, 1, P); if (P[0] < 6 || P[0] > this.css[0] - 6) continue; this.set(SH.MARK, 0, 0.055, 0, 0, this.lineC, al * vis * 0.9); this.quadL(i, X, 0, 1, r, r, 2, (sg * (Math.floor(this.beatN || 0) + (1 - beat)) * Math.PI) / 8); }
+        if (lk.marks && st.vert) for (const sg of [-1, 1]) { const r = 7 + beat * 3, X = sg * (W2 + 16); st.loc(i, X, 0, 1, P); if (P[0] < 6 || P[0] > this.css[0] - 6) continue; this.set(SH.DIAMOND, 0, 0, 0, 0.7, this.C[sg < 0 ? 0 : 1], al * vis, WHITE); this.quadL(i, X, 0, 1, r, r, 9); }
       } else if (kind === 'scan') { const y = lerp(st.top, st.bot, s.scanY); for (const d of [[-3, this.C[0]], [3, this.C[1]]]) { this.set(SH.LINE, 0, 1.1, 0, 0, d[1], 0.8 * al); this.quadL(i, 0, y + d[0], 1, st.D, 3.5, 0); } this.set(SH.LINE, 0, 1.8, 0.7, 0, this.lineC, al, this.lineC, al); this.quadL(i, 0, y, 1, st.D, 18, 0); }
     }
   }
@@ -283,7 +321,7 @@ export class Renderer {
       const o = { size, hue: L.hue, dx, dy, rot, dir: n.dir ?? (n.d.dir === 'any' ? null : { up: -90, down: 90, left: 180, right: 0 }[n.d.dir] ?? null), c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1 };
       if (n.long) {
         const E = n.items, tl = sty.l;
-        for (const it of E) if ((it.kind === 'relay' || (it.kind === 'tail' && tl.tail !== 'none')) && it.t > t && !(it.done && it.tier !== 0)) { const vv = kind === 'scan' ? it.sy : (n.ty && this.posAt(rt, n, it.t) - np[n.layer]) * (n.spd / travel); if (kind !== 'scan' && (vv > 1.02 || vv < -0.1)) continue; const f = (kind === 'scan' ? al : L.a * this.fade(vv)); if (f < 0.02) continue; if (it.kind === 'relay') this.relay(n.line, sty, it, vv, f, o); else this.head(n.line, tl.tail === 'flick' ? { ...sty, l: { ...tl, icon: 'flick', core: 'line' }, c: this.flickC || (this.flickC = this.ink('#ff3d9a')), c2: this.ink('#b01560') } : { ...sty, l: { ...tl, icon: 'none', glow: tl.glow * 0.5 } }, it.x + L.x, it.w, vv, f, { ...o, dir: it.dir === 'any' ? null : typeof it.dir === 'number' ? it.dir : { up: -90, down: 90, left: 180, right: 0 }[it.dir] ?? null }); }
+        for (const it of E) if (((it.kind === 'relay' && !it.hide) || (it.kind === 'tail' && tl.tail !== 'none')) && it.t > t && !(it.done && it.tier !== 0)) { const vv = kind === 'scan' ? it.sy : (n.ty && this.posAt(rt, n, it.t) - np[n.layer]) * (n.spd / travel); if (kind !== 'scan' && (vv > 1.02 || vv < -0.1)) continue; const f = (kind === 'scan' ? al : L.a * this.fade(vv)); if (f < 0.02) continue; if (it.kind === 'relay') this.relay(n.line, sty, it, vv, f, o); else this.head(n.line, tl.tail === 'flick' ? { ...sty, l: { ...tl, icon: 'flick', core: 'line' }, c: this.flickC || (this.flickC = this.ink('#ff3d9a')), c2: this.ink('#b01560') } : { ...sty, l: { ...tl, icon: 'none', glow: tl.glow * 0.5 } }, it.x + L.x, it.w, vv, f, { ...o, dir: it.dir === 'any' ? null : typeof it.dir === 'number' ? it.dir : { up: -90, down: 90, left: 180, right: 0 }[it.dir] ?? null }); }
         if (t >= n.t && t < n.t1 && kind !== 'scan') { if (n.holding || s.judge?.auto) { sampleAt(n.S, t, S2); this.head(n.line, sty, S2[0] + L.x, S2[1], 0, L.a, { ...o, size: size * (1.05 + 0.08 * Math.sin(this.time * 30)) }); } else if (n.state === 0) this.head(n.line, sty, x, w, V, al, { ...o, dim: clamp(1 + v * 6, 0, 1) }); continue; }
         if (n.state !== 0 && kind !== 'scan') continue; if (n.state !== 0 && t > n.t) continue;
       }
@@ -295,7 +333,8 @@ export class Renderer {
   relay(line, sty, it, v, al, o) {
     const k = sty.l.relay; if (k === 'none') return; const st = this.st, r = st.noteH * 0.34 * o.size; let X, Y, W = 1;
     if (st.st.kind === 'ring') { const a = (st.st.ringStart + (st.st.ringSweep * (it.x + it.w / 2)) / st.st.lanes) * RAD, R = st.ringR(v); X = R * Math.cos(a); Y = R * Math.sin(a); } else if (st.st.kind === 'scan') { X = st.xpx(it.x + it.w / 2); Y = lerp(st.top, st.bot, v); } else { X = st.xpx(it.x + it.w / 2); Y = -(1 + st.k) * st.H * v; W = st.wv(v); }
-    this.set(k === 'dot' ? SH.CIRCLE : SH.DIAMOND, 0, 0, 0.9, 0.4, sty.c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.6);
+    if (k === 'bar' && st.st.kind === 'plane') { const h2 = Math.max(1.5, r * 0.32); this.set(SH.BOX, 0, h2, 0, 0.3, WHITE, al); this.quadP(line, st.xpx(it.x) + 2, st.xpx(it.x + it.w) - 2, v, h2, 4); return; }
+    this.set({ dot: SH.CIRCLE, star: SH.STAR, ring: SH.RING }[k] || SH.DIAMOND, 0, k === 'ring' ? r * 0.18 : 0, 0.9, 0.4, sty.c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.6);
   }
   scanBodies(vis, s, lay) {
     const st = this.st, rt = s.rt, b = this.b;
@@ -320,13 +359,13 @@ export class Renderer {
   // ---- 効果 ----
   /** 判定が出た場所に効果を出す。 */
   hit(n, it, tier, t, x = it.x, w = it.w) {
-    const sty = this.styles.get(n.d.id), T = this.tiers[tier]; if (!sty || n.d.fx === 'none') return;
-    this.fxs.push({ line: n.line, x, w, t0: this.time, tier, top: tier === 0, c: sty.c, k: n.d.fx, s: n.d.fxSize * (it.kind === 'tick' ? 0.45 : it.kind === 'relay' ? 0.7 : 1), small: it.bin, sy: it.sy, tc: T.c });
+    const sty = this.styles.get(n.d.id), T = this.tiers[tier], F = FX[n.d.fx]; if (!sty || !F) return;
+    this.fxs.push({ line: n.line, x, w, t0: this.time, tier, top: tier === 0, c: sty.c, k: n.d.fx, F, s: n.d.fxSize * (it.kind === 'tick' ? 0.45 : it.kind === 'relay' ? 0.7 : 1), small: it.bin, sy: it.sy, tc: T.c, rnd: Math.random() * 50 });
     if (this.fxs.length > 70) this.fxs.shift();
-    if (it.bin || this.quality < 1 || tier > 1) return;
-    const p = this.where(n.line, x + w / 2, it.sy); if (!p) return;
-    const hw = this.st.st.kind === 'plane' ? ((this.st.lx(x + w) - this.st.lx(x)) * this.st.cross) / 2 : this.st.noteH * 0.4, m = tier === 0 ? 9 : 5;
-    for (let i = 0; i < m && this.parts.length < 400; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 120 + Math.random() * 380; this.parts.push({ x: p[0] + (Math.random() - 0.5) * hw * 1.6, y: p[1], vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, l: 0.25 + Math.random() * 0.35, r: 1.5 + Math.random() * 3, c: i % 3 === 0 ? WHITE : i % 3 === 1 ? sty.c : this.C[(Math.random() * 3) | 0] }); }
+    if (this.quality < 1 || tier > 1 || !F.p) return;
+    const p = this.where(n.line, x + w / 2, it.sy); if (!p) return; const [m, shape, spd, g, life, size, spin = 0, up = 1] = F.p;
+    const hw = this.st.st.kind === 'plane' ? ((this.st.lx(x + w) - this.st.lx(x)) * this.st.cross) / 2 : this.st.noteH * 0.4, cnt = Math.round(m * (it.bin ? 0.3 : tier === 0 ? 1 : 0.6)), k = clamp(Math.sqrt(this.st.noteH / 24), 0.75, 1.45);
+    for (let i = 0; i < cnt && this.parts.length < 420; i++) { const a = up ? -Math.PI / 2 + (Math.random() - 0.5) * 2.3 : Math.random() * TAU, v = spd * (0.3 + Math.random() * 0.9) * k; this.parts.push({ x: p[0] + (Math.random() - 0.5) * hw * 1.6, y: p[1], vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, l: life * (0.6 + Math.random() * 0.7), r: size * (0.6 + Math.random() * 0.8) * k, c: i % 3 === 0 ? WHITE : i % 3 === 1 ? sty.c : this.C[(Math.random() * 3) | 0], sh: shape, g: g * k, a: Math.random() * TAU, s: (Math.random() - 0.5) * spin }); }
   }
   where(line, u, sy) { const st = this.st; if (!st) return null; const k = st.st.kind; st.project(line, u, k === 'scan' ? sy : 0, 0, P); return [P[0] / P[2], P[1] / P[2]]; }
   effects(s) {
@@ -335,19 +374,15 @@ export class Renderer {
       const a = this.time - f.t0; if (a > 0.5) continue; this.fxs[k++] = f; const p = a / (f.small ? 0.24 : 0.34); if (p >= 1) continue;
       const q = 1 - p, eo = 1 - q * q * q, col = f.c; let X, Y = 0, hw, hh = st.noteH * 0.5, rot = 0;
       if (kind === 'plane') { X = st.xpx(f.x + f.w / 2); hw = ((st.lx(f.x + f.w) - st.lx(f.x)) * st.cross * st.laneMul) / 2; } else if (kind === 'ring') { const an = (st.st.ringStart + (st.st.ringSweep * (f.x + f.w / 2)) / st.st.lanes) * RAD; X = Math.cos(an) * st.rad; Y = Math.sin(an) * st.rad; hw = hh; rot = an + Math.PI / 2; } else if (kind === 'panel') { const c = st.cellPos(f.x); X = c[0]; Y = c[1]; hw = hh; } else { X = st.xpx(f.x + f.w / 2); Y = lerp(st.top, st.bot, f.sy); hw = hh; }
-      const S = f.s, bar = kind === 'plane';
-      if (bar && !f.small) { const PH = st.R.h * 0.3 * S; this.set(SH.BEAM, 0.9, 1.7, 0.25, 0, f.top ? [lerp(col[0], 1, 0.4), lerp(col[1], 1, 0.4), lerp(col[2], 1, 0.4)] : col, 0.34 * q * q); this.quadL(f.line, X, -PH / 2, 1, hw * (1 + 0.05 * eo), PH / 2, 0); }
-      if (f.k === 'plates' || f.k === 'ring') {
-        const err = [0, 1.5, 5, 10, 14][Math.min(4, f.tier)] * (st.cross / 700 + 0.4), d = err + Math.max(0, 1 - a / 0.075) * 15 * S;
-        for (let i = 0; i < 3; i++) { const an = i * 2.094 + 0.5, ox = Math.cos(an) * d, oy = Math.sin(an) * d * 0.7; if (f.k === 'ring' || !bar) { const r = hh * (0.8 + 0.9 * eo) * S; this.set(SH.RING, 0.95, Math.max(1, r * 0.09 * q), 0, 0, this.C[i], q); this.quadL(f.line, X + ox, Y + oy, 1, r, r, 3); } else { const g = f.small ? 0.6 : 1, a1 = hw * (1 + 0.1 * eo * S), b1 = hh * (0.42 + 0.4 * eo) * S * g; this.set(SH.BOX, 0.95, b1, 0, 0.3, this.C[i], q * 0.8); this.quadL(f.line, X + ox, oy, 1, a1, b1, padOf(b1) * 0.5); } }
-      }
-      if (!f.small || f.k === 'dots') { const R = (hh * 2 + (bar ? Math.min(hw, hh * 5) * 0.35 : 0)) * S * (bar ? 1 : 0.85); this.set(SH.HALFTONE, 0.9, clamp(R * 0.13, 5, 13), q * (f.top ? 0.95 : 0.7), 0.25 + 0.7 * eo, f.top ? [lerp(col[0], 1, 0.35), lerp(col[1], 1, 0.35), lerp(col[2], 1, 0.35)] : col, 0.62); this.quadL(f.line, X, Y, 1, bar ? hw + R * 0.45 : R, R * (bar ? 0.85 : 1), 0); }
+      const S = f.s, bar = kind === 'plane', hot = f.top ? [lerp(col[0], 1, 0.4), lerp(col[1], 1, 0.4), lerp(col[2], 1, 0.4)] : col, F = f.F, L = f.line, Q = (sh, add, a1, b1, c1, c, al, x, y, w, h, pad = 0, ro = rot, cc = c) => { this.set(sh, add, a1, b1, c1, c, al, cc); this.quadL(L, x, y, 1, w, h, pad, ro); };
+      if (bar && !f.small && F.beam) { const PH = st.R.h * F.beam * S; Q(SH.BEAM, 0.9, 1.7, 0.25, 0, hot, F.beamA * q * q, X, -PH / 2, hw * (1 + 0.05 * eo), PH / 2); }
+      F.draw?.({ f, p, q, eo, a, X, Y, hw, hh, S, bar, col, hot, Q, C: this.C, u: st.cross / 700 + 0.4, bh: bar ? 0.42 : 1, small: f.small });
     }
     this.fxs.length = k;
     // つかんでいる間の火花
     if (s.judge && this.quality >= 1 && !s.paused) for (const n of s.judge.longs || []) if (n.holding && n.S) { if (Math.random() < dt * 38 && this.parts.length < 400) { sampleAt(n.S, s.t, S2); const p = this.where(n.line, S2[0] + S2[1] * Math.random(), kind === 'scan' ? s.scanY : 0); const c = this.styles.get(n.d.id)?.c || WHITE; if (p) this.parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 120, vy: -160 - Math.random() * 260, t: 0, l: 0.3 + Math.random() * 0.25, r: 1.5 + Math.random() * 2.2, c: Math.random() < 0.4 ? WHITE : c }); } }
     k = 0;
-    for (const p of this.parts) { p.t += dt; if (p.t >= p.l) continue; this.parts[k++] = p; p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; const q = 1 - p.t / p.l, r = p.r * (0.4 + q) + 2; this.set(SH.DOT, 0.9, 0.25, 0, 0, p.c, q); this.quadS(p.x, p.y, r, r); }
+    for (const p of this.parts) { p.t += dt; if (p.t >= p.l) continue; this.parts[k++] = p; p.vy += (p.g ?? 900) * dt; p.x += p.vx * dt; p.y += p.vy * dt; const q = 1 - p.t / p.l; if (p.sh === undefined) { const r = p.r * (0.4 + q) + 2; this.set(SH.DOT, 0.9, 0.25, 0, 0, p.c, q); this.quadS(p.x, p.y, r, r); continue; } p.a += p.s * dt; const al = Math.min(1, q * 2.2), fl = p.sh === SH.PETAL || p.sh === SH.BOX ? 0.35 + 0.65 * Math.abs(Math.cos(p.a * 1.7 + p.r)) : 1; if (p.sh === SH.PETAL) this.set(SH.PETAL, 0, 0, 0, 0, [lerp(p.c[0], 1, 0.35), lerp(p.c[1], 1, 0.35), lerp(p.c[2], 1, 0.35)], al, p.c); else if (p.sh === SH.RING) this.set(SH.RING, 0.4, p.r * 0.14, 0, 0, p.c, al); else if (p.sh === SH.GLYPH) { this.text('♪', p.x, p.y, p.r * 3.4, { c: p.c, a: al, res: 40 }); continue; } else this.set(p.sh, 0.5, 0, 0, 0.3, p.c, al); this.quadS(p.x, p.y, p.r, p.r * fl, p.sh === SH.PETAL || p.sh === SH.RING ? 2 : padOf(p.r * fl), p.a); }
     this.parts.length = k;
   }
   /** 判定文字を出す。 */
@@ -362,7 +397,7 @@ export class Renderer {
     const ring = st.st.kind === 'ring', cx = ring ? st.ax : lerp(R.x, R.x + R.w, H.comboX) + (st.vert && H.comboX === 0.5 ? st.ax - (R.x + R.w / 2) : 0), cy = ring ? st.ay - st.rad * 0.14 : R.y + R.h * (H.comboY + (o.comboY || 0));
     const co = sc.combo;
     if (co !== this.lastCombo) { if (co > (this.lastCombo || 0)) this.comboT = T; this.lastCombo = co; }
-    if (co >= 3 && o.combo !== false) { const a = Math.max(0, 1 - (T - this.comboT) / 0.12), px = (st.portrait ? 60 : 56) * big * H.comboS * (o.comboS || 1) * (1 + a * 0.1), al = (o.comboA ?? 0.8); this.digits(co, cx, cy, px, { d: a * 5, a: al, c: sc.allTop ? [1, 0.95, 0.62] : WHITE }); this.text('COMBO', cx, cy + px * 0.72, 13 * big * H.comboS, { a: al * 0.85, res: 24 }); }
+    if (co >= 3 && o.combo !== false) { const a = Math.max(0, 1 - (T - this.comboT) / 0.12), px = (st.portrait ? 60 : 56) * big * H.comboS * (o.comboS || 1) * (1 + a * (H.judgeFx === 'split' ? 0.1 : 0.2)), al = (o.comboA ?? 0.8); this.digits(co, cx, cy, px, { d: H.judgeFx === 'split' ? a * 5 : 0, a: al, c: sc.allTop ? [1, 0.95, 0.62] : WHITE }); this.text('COMBO', cx, cy + px * 0.72, 13 * big * H.comboS, { a: al * 0.85, res: 24 }); }
   }
   hud(s, beat) {
     const st = this.st, H = s.rt.spec.hud, sc = s.score, R = st.R, o = s.opts, big = Math.min(1.5, Math.max(0.8, Math.min(R.w, R.h) / 390)), T = this.time, ring = st.st.kind === 'ring';
@@ -371,31 +406,35 @@ export class Renderer {
       const a = T - j.t0, L = 0.55;
       if (a < L) {
         const tr = this.tiers[j.tier], miss = j.tier === this.tiers.length - 1, jx = j.at ? j.at[0] : ring ? st.ax : R.x + R.w * H.judgeX + (st.vert && H.judgeX === 0.5 ? st.ax - (R.x + R.w / 2) : 0), jy = j.at ? j.at[1] : ring ? st.ay + st.rad * 0.42 : R.y + R.h * (H.judgeY + (o.judgeY || 0)), k = 1 + 0.16 * Math.max(0, 1 - a / 0.08), px = (j.at ? 20 : 30) * big * H.judgeS * (o.judgeS || 1) * k, al = clamp((L - a) / 0.18, 0, 1), base = miss ? 0 : [0, 1.6, 4, 7.5, 9, 10][Math.min(5, j.tier)] * big, d = base + (miss ? 0 : Math.max(0, 1 - a / 0.07) * 9 * big), y = miss ? jy + a * 14 : jy;
-        if (d > 0.4) { const sg = j.dt < 0 ? 1 : -1; this.text(tr.name, jx - d * sg, y, px, { c: this.C[0], a: al * 0.85, add: 1, res: 46, shear: 0.16 }); this.text(tr.name, jx + d * sg, y + d * 0.35, px, { c: this.C[1], a: al * 0.85, add: 1, res: 46, shear: 0.16 }); }
-        this.text(tr.name, jx, y, px, { c: tr.c, a: al * (miss ? 0.7 : 1), res: 46, shear: 0.16 });
+        const st0 = H.judgeFx, K = 1 - Math.min(1, a / 0.11), e3 = K * K * K, x = st0 === 'slide' ? jx + e3 * 90 * big * (j.dt < 0 ? -1 : 1) : jx, p1 = st0 === 'stamp' ? px * (1 + e3 * 1.1) : st0 === 'pop' ? px * (1 + 0.22 * Math.sin(Math.min(1, a / 0.13) * Math.PI)) : px, A = st0 === 'stamp' || st0 === 'slide' ? al * (1 - e3 * 0.8) : al;
+        if (st0 === 'split' && d > 0.4) { const sg = j.dt < 0 ? 1 : -1; this.text(tr.name, jx - d * sg, y, px, { c: this.C[0], a: al * 0.85, add: 1, res: 46 }); this.text(tr.name, jx + d * sg, y + d * 0.35, px, { c: this.C[1], a: al * 0.85, add: 1, res: 46 }); }
+        if (st0 === 'glow' && !miss) for (const [q, w] of [[1.06, 0.5], [1.14, 0.3], [1.26, 0.16]]) this.text(tr.name, x, y, p1 * q, { c: tr.c, a: A * w, add: 1, res: 46 });
+        if (st0 === 'outline' || st0 === 'stamp') { const q = Math.max(1.4, px * 0.055); for (let i = 0; i < 8; i++) this.text(tr.name, x + Math.cos(i * 0.785) * q, y + Math.sin(i * 0.785) * q, p1, { c: st0 === 'outline' ? [tr.c[0] * 0.16, tr.c[1] * 0.16, tr.c[2] * 0.2] : [0, 0, 0], a: A * (st0 === 'outline' ? 1 : 0.5), res: 46 }); }
+        this.text(tr.name, x, y, p1, { c: tr.c, a: A * (miss ? 0.7 : 1), res: 46 });
         if (j.fs && !miss) { const e = j.dt < 0; this.text(e ? 'FAST' : 'SLOW', jx, y + px * 0.86, 13 * big, { c: e ? this.C[0] : this.C[1], a: al, res: 24 }); if (o.showMs) this.text((e ? '-' : '+') + Math.abs(j.dt * 1000).toFixed(0), jx, y + px * 1.36, 13 * big, { c: WHITE, a: al * 0.8, res: 34 }); }
       }
     }
     const V = st.view, sf = V.safe || { t: 0, r: 0, b: 0, l: 0 }, right = !(V.block && V.block.x > this.css[0] / 2 && V.block.w < this.css[0] * 0.6), top = R.y + Math.max(8, R.y ? 6 : sf.t + 6), ex = right ? this.css[0] - sf.r - 58 : sf.l + 58, al = right ? 1 : 0;
     if (H.score && o.score !== false) {
       const v = sc.score, str = String(v).padStart(String(sc.spec.score.max).length, '0'), px = 23 * Math.min(1.25, big);
-      let lead = str.length - String(v).length; const adv = this.atlas.text('0', 34 * this.dpr, NUM_FONT).adv * (px / this.atlas.text('0', 34 * this.dpr, NUM_FONT).px) * 0.98; let X = ex - adv * str.length * al;
+      let lead = str.length - String(v).length; const adv = this.atlas.text('0', 34 * this.dpr, this.nf).adv * (px / this.atlas.text('0', 34 * this.dpr, this.nf).px) * 0.98; let X = ex - adv * str.length * al;
       for (const c of str) { this.text(c, X + adv / 2, top + px * 0.55, px, { a: lead-- > 0 ? 0.28 : 1, res: 34 }); X += adv; }
       const sw = adv * str.length;
       if (H.life && sc.spec.life.on) { const lw = sw, lh = 5, ly = top + px * 1.25 + 4, lx = ex - sw * al, r = clamp(sc.life / sc.spec.life.max, 0, 1), cl = sc.spec.life.clear / sc.spec.life.max; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.2); this.quadS(lx + lw / 2, ly, lw / 2, lh / 2); const c = r < 0.25 ? this.C[1] : r >= cl ? this.C[0] : this.C[2]; this.set(SH.QUAD, 0, 0, 0, 0, c, 1); if (r > 0) this.quadS(lx + (lw * r) / 2, ly, (lw * r) / 2, lh / 2); if (cl > 0.05 && cl < 1) { this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 1); this.quadS(lx + lw * cl, ly, 1, lh); } }
     }
     if (s.progress != null) { const y = R.y + 1.5; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.16); this.quadS(R.x + R.w / 2, y, R.w / 2, 1.5); this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.9); const pw = R.w * clamp(s.progress, 0, 1); if (pw > 0) this.quadS(R.x + pw / 2, y, pw / 2, 1.5); }
-    if (s.banner) { const a = T - (this.bnT ??= T), k = Math.min(1, a / 0.16), px = Math.min(R.w * 0.105, 74 * big); this.set(SH.QUAD, 0, 0, 0, 0, [0, 0, 0], 0.55 * k); this.quadS(R.x + R.w / 2, R.y + R.h * 0.45, R.w / 2, px * 0.95 * k); this.plates(s.banner, R.x + R.w / 2, R.y + R.h * 0.45, px * (1.25 - 0.25 * k), 26 * (1 - k) + 1.5, { a: k, res: 64, shear: 0.14 }); } else this.bnT = null;
+    if (s.banner) { const a = T - (this.bnT ??= T), k = Math.min(1, a / 0.16), px = Math.min(R.w * 0.105, 74 * big); this.set(SH.QUAD, 0, 0, 0, 0, [0, 0, 0], 0.55 * k); this.quadS(R.x + R.w / 2, R.y + R.h * 0.45, R.w / 2, px * 0.95 * k); this.plates(s.banner, R.x + R.w / 2, R.y + R.h * 0.45, px * (1.25 - 0.25 * k), 26 * (1 - k) + 1.5, { a: k, res: 64 }); } else this.bnT = null;
     if (s.label) this.text(s.label, right ? ex : ex, top + 56 * Math.min(1.25, big), 12, { align: al, a: 0.7, res: 24 });
   }
   /** 今のソフラン位置を先に計算しておく。 */
   prepare(s) { this.nowPos = s.rt.scrolls.map((c) => c.pos(s.t)); this.beatN = s.rt.timing.tick(s.t) / 1920; }
 
-  /** メニューの背景(紙に3色のインク)。 */
+  /** レーンの奥が集まる点(画面座標)。背景の奥行きをそろえる。 */
+  vanish(st) { const [w, h] = this.css; if (!st || st.st.kind !== 'plane' || !st.vert || st.k < 0.5) return [st?.ax ?? w / 2, st?.st.kind === 'ring' ? st.ay : h * 0.36]; const v = 1e5; st.loc(0, 0, -(1 + st.k) * st.H * v, 1 + st.k * v, P); return [clamp(P[0] / P[2], -w, w * 2), clamp(P[1] / P[2], 0, h * 0.5)]; }
+  /** メニューの背景。 */
   menu(o) {
-    if (this.lost) return;
-    const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); this.time += o.dt;
-    this.bg.draw({ style: 'paper', pw: this.cv.width, ph: this.cv.height, dpr: this.dpr, time: this.time, gs: o.gs || 7, colors: o.colors, shapes: this.bg.glide(o.shapes, o.dt), tone: o.tone, paper: o.paper });
+    if (this.lost) return; const gl = this.gl, [w, h] = this.css; this.time += o.dt; const B = { ...o, w, h, time: this.time, q: this.quality };
+    this.bg.render(B); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); this.bg.blit(B);
   }
 }
 export { TAU };

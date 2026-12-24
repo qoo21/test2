@@ -1,10 +1,12 @@
 // 1枚の WebGL キャンバスを、メニュー背景・プレイ・プレビューで使い回す。
-import { clamp } from '../core/util.js';
+import { clamp, hexRgb } from '../core/util.js';
 import { audio, perf } from '../audio/engine.js';
 import { Renderer } from '../gfx/renderer.js';
+import { jacketUrl } from '../gfx/jacket.js';
+import { nowSong, skin } from './skins.js';
 import { ENV, get } from './store.js';
 
-export const G = { r: null, err: null, client: null, el: null, last: 0, beat: null, scale: 1, q: 1 };
+export const G = { r: null, err: null, client: null, el: null, last: 0, beat: null, beatN: null, scale: 1, q: 1 };
 let size = [0, 0, 0], slow = 0, fast = 0, n = 0;
 
 export function initGfx(cv) {
@@ -36,21 +38,8 @@ function loop() {
   if (G.client) { adapt(ms); try { G.client.frame(dt); } catch (e) { console.error(e); G.client = null; G.cv.classList.remove('pv'); G.cv.style.cssText = ''; G.onCrash?.(e); } return; }
   if (G.cover) return; // 画面全体が不透明なパネルのときは描かない
   G.skip = !G.skip; if (ENV.coarse && G.skip) { G.acc = dt; return; }
-  audio.tick(); const [w, h] = [innerWidth, innerHeight], b = G.beat ? G.beat() : 0, S = menuShapes(get().route.name, w, h, x, b);
-  G.r.menu({ dt: dt + (ENV.coarse ? G.acc || 0 : 0), shapes: S.s, tone: S.tone, colors: ['#ff2e93', '#00b4f0', '#ffe500'], paper: [1, 1, 1], gs: S.gs || 7 });
-}
-/** ホームの3つの図形の位置。ボタンの位置もこれに合わせる。 */
-export function homeShapes(w, h) {
-  if (h > w * 1.05) { const r = Math.min(w * 0.37, h * 0.17); return [[w * 0.36, Math.max(h * 0.27, 78 + r), r], [w * 0.63, h * 0.5, r * 0.97], [w * 0.37, h * 0.735, r * 1.06]]; }
-  if (h > w * 0.72 && w < 1000) { const r = Math.min(w, h) * 0.22; const c = w / 2; return [[c - r * 0.88, Math.max(h * 0.345, 80 + r), r], [c + r * 0.79, h * 0.365, r * 0.97], [c - r * 0.08, h * 0.7, r * 1.06]]; } // 正方形に近い窓
-  const r = Math.min(h * 0.345, w * 0.19), y = h * 0.57; return [[w / 2 - r * 1.62, y, r], [w / 2, y + r * 0.02, r * 0.97], [w / 2 + r * 1.64, y + r * 0.03, r * 1.06]];
-}
-function menuShapes(name, w, h, t, b) {
-  const m = Math.max(w, h), k = 1 + b * 0.03, wob = get().settings.motion ? 1 : 0, s = (a, q) => Math.sin(t * a + q) * wob;
-  if (name === 'home') { const H = homeShapes(w, h); return { s: [[...H[0].slice(0, 2), H[0][2] * k, s(0.2, 0) * 0.04], [...H[1].slice(0, 2), H[1][2] * k, s(0.23, 1) * 0.022], [...H[2].slice(0, 2), H[2][2] * k, s(0.21, 2) * 0.022]], tone: [0.5, 0.5, 0.42], gs: ENV.coarse ? 6 : 7 }; }
-  if (name === 'result') return h > w ? { s: [[w * 0.5, h * 0.2, h * 0.42 * k, 0], [w * 0.98, h * 0.02, w * 0.16 * k, 0.5 + s(0.1, 0) * 0.1], [w * 0.99, h * 0.4, w * 0.12 * k, 0.2]], tone: [0.45, 0.4, 0.4] } : { s: [[w * 0.2, h * 0.5, m * 0.42 * k, 0], [w * 0.42, h * 0.05, m * 0.075 * k, 0.5 + s(0.1, 0) * 0.1], [w * 0.41, h * 0.97, m * 0.08 * k, 0.2]], tone: [0.45, 0.4, 0.4] };
-  // 選曲: 画面をマゼンタが覆う
-  return { s: [[w * 0.5, h * 0.5, m * 0.74, 0], [w * 0.04 + s(0.13, 0) * 14, h * 0.96, m * 0.13 * k, 0.4 + s(0.1, 1) * 0.1], [w * 0.98, h * 0.05 + s(0.11, 2) * 12, m * 0.17 * k, 0.35]], tone: [0.5, 0.35, 0.3] };
+  audio.tick(); const k = skin(), n = G.beatN ? G.beatN() : x * 1.1, mo = get().settings.motion, song = nowSong(), home = get().route.name === 'home';
+  G.r.menu({ dt: (dt + (ENV.coarse ? G.acc || 0 : 0)) * (mo ? 1 : 0.15), style: k.bg, colors: k.cols, vp: [innerWidth * k.vp[0], innerHeight * (home && innerHeight > innerWidth ? k.vp[1] * 1.55 : k.vp[1])], img: song ? jacketUrl(song, 256) : null, bar: mo ? n : 0, beat: mo ? (G.beat ? G.beat() : 0) : 0, energy: 0.5, bright: k.bright * (home ? 1 : 0.8), vig: 0.45, plain: hexRgb(k.theme) });
 }
 /** 端末の安全領域(ノッチ・ホームバー)を px で得る。 */
 export function safeArea() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.append(d); const c = getComputedStyle(d), r = { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 }; d.remove(); return r; }

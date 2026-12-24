@@ -12,8 +12,8 @@ export const DEF_SETTINGS = {
   judgeOffset: 0, audioOffset: 0, visualOffset: 0, youtubeOffset: 0,
   noteSize: 1, laneWidth: 1, judgeLine: 0, tilt: 1, lane: 1, bg: 1, mirror: false, random: 'none', sudden: 0, hidden: 0,
   fastSlow: true, showMs: false, combo: true, comboY: 0, comboS: 1, judgeY: 0, judgeS: 1, sim: true, barline: true, score: true,
-  quality: 'auto', maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
-  editor: { zoom: 1, snap: 4, wave: true, follow: true, se: true, preview: true, night: false }, seenHelp: {}, intro: true,
+  quality: 'auto', maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, skin: 'highway', bgScene: 'auto', fullPC: false, last: null, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
+  editor: { zoom: 1, snap: 4, wave: true, follow: true, se: true, preview: true }, seenHelp: {}, intro: true,
 };
 let st = { ready: false, route: { name: 'home' }, stack: [], settings: DEF_SETTINGS, songs: [], specs: presets().slice(), best: {}, sel: null, toasts: [], dialog: null, err: null };
 const subs = new Set();
@@ -67,4 +67,4 @@ export async function boot() {
   set({ ready: true, settings, songs: [...user, ...built], specs: [...presets(), ...us], best: Object.fromEntries(scores.filter(Boolean).map((s) => [s.key, s])) });
   audio.setVolume({ master: settings.volMaster, music: settings.volMusic, se: settings.volSe });
 }
-export const ENV = { ios: isIOS(), android, coarse, standalone: matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true, artifact: typeof window !== 'undefined' && !!window.claude, file: location.protocol === 'file:' };
+export const ENV = { ios: isIOS(), android, coarse, pc: !coarse && !android && !isIOS(), standalone: matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true, artifact: typeof window !== 'undefined' && !!window.claude, file: location.protocol === 'file:' };

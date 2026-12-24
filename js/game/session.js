@@ -135,7 +135,7 @@ export class PlaySession {
   }
   draw(t, dt) {
     const R = this.renderer, endMsg = this.finishAt && !this.preview && this.score.fullCombo;
-    const s = { stage: this.stage, rt: this.rt, judge: this.judge, score: this.score, t, travel: this.travel, dt, opts: this.opts, touches: this.judge.auto ? null : this.judge.touches, hud: this.hud, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), scanY: this.spec.stage.kind === 'scan' ? scanY(this.rt.timing, this.spec, t) : 0, label: this.judge.auto && !this.preview ? 'AUTO' : this.replay ? 'REPLAY' : null };
+    const s = { stage: this.stage, rt: this.rt, judge: this.judge, score: this.score, t, travel: this.travel, dt, opts: this.opts, touches: this.judge.auto ? null : this.judge.touches, hud: this.hud, jacket: this.jacket, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), scanY: this.spec.stage.kind === 'scan' ? scanY(this.rt.timing, this.spec, t) : 0, label: this.judge.auto && !this.preview ? 'AUTO' : this.replay ? 'REPLAY' : null };
     if (endMsg) s.banner = this.score.allTop ? 'ALL ' + this.spec.judge.tiers[0].name : 'FULL COMBO';
     R.prepare(s); R.game(s);
   }

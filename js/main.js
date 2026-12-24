@@ -1,9 +1,11 @@
 // 起動。
-import { html, render, useEffect } from './vendor/preact.js';
+import { html, render, useLayoutEffect } from './vendor/preact.js';
 import { audio } from './audio/engine.js';
 import { boot, get, home, useApp } from './ui/store.js';
 import { Dialog, useWin } from './ui/kit.js';
 import { G, initGfx } from './ui/gfx.js';
+import { setNumFont } from './gfx/renderer.js';
+import { applySkin, skin, skinId } from './ui/skins.js';
 import { Home } from './ui/home.js';
 import { SelectScreen } from './ui/select.js';
 import { PlayScreen } from './ui/play.js';
@@ -15,11 +17,10 @@ import { EditorScreen } from './editor/editor.js';
 import { SpecListScreen, SpecScreen } from './spec/editor.js';
 
 const SCR = { home: Home, select: SelectScreen, play: PlayScreen, result: ResultScreen, settings: SettingsScreen, calib: CalibScreen, help: HelpScreen, library: LibraryScreen, editor: EditorScreen, specs: SpecListScreen, spec: SpecScreen };
-const INK = { select: 'var(--m)', play: 'var(--m)', result: 'var(--m)', editor: 'var(--c)', specs: 'var(--y)', spec: 'var(--y)', home: 'var(--y)' };
 
 function App() {
   const { route, toasts, dialog, ready } = useApp(), { w, h } = useWin(), lay = w < 900 && (h > w * 1.05 || h >= 560) ? 'port' : h < 560 ? 'land' : 'wide';
-  useEffect(() => { document.documentElement.style.setProperty('--ink', INK[route.name] || 'var(--y)'); }, [route.name]);
+  const id = useApp(() => skinId()), sel = useApp((s) => s.sel?.song), last = useApp((s) => s.settings.last?.song); useLayoutEffect(() => { if (!ready) return; applySkin(); setNumFont(`${skin().pre} %px ${skin().num}`); }, [ready, id, sel, last]);
   if (!ready) return html`<div class="splash">OTOGRAPH</div>`;
   const S = SCR[route.name] || Home;
   return html`<div id="ui" class=${lay}><${S} key=${route.k || route.name} route=${route} lay=${lay} /></div><div class="toasts" role="status" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}</div>${dialog ? html`<${Dialog} key=${dialog.id} d=${dialog} />` : null}`;

@@ -35,6 +35,7 @@ export function compileNoteType(n, spec) {
 export function pathAt(n, t) {
   let a = n;
   for (const b of n.p) {
+    if (b.k === 'on') continue; // 線に乗せただけの点は、道のりに影響しない
     if (t <= b.t) {
       const r = b.t > a.t ? ease(a.e || 'linear', (t - a.t) / (b.t - a.t)) : 1;
       return { x: a.x + (b.x - a.x) * r, w: a.w + (b.w - a.w) * r };
@@ -100,7 +101,7 @@ export function compileChart(chart, spec, opts = {}) {
         if (d.trig !== 'none') headItem(add('head', n.t, d.trig, ty.headWin, d.weight, n.x, n.w, ty.area, d.combo), d, r);
         const used = new Set([n.t, te]);
         if (d.hold !== 'free') {
-          if (d.relay) for (const q of n.p.slice(0, -1)) if (q.k !== 'shape' && !used.has(q.t)) { used.add(q.t); add('relay', q.t, 'touch', ty.bin, d.tickWeight, q.x, q.w, ty.bodyArea, d.combo, true); }
+          if (d.relay) for (const q of n.p.slice(0, -1)) if (q.k !== 'shape' && !used.has(q.t)) { used.add(q.t); const c = q.k === 'on' ? pathAt(n, q.t) : q; add('relay', q.t, 'touch', ty.bin, d.tickWeight, c.x, c.w, ty.bodyArea, d.combo, true).hide = q.k === 'hide'; }
           if (d.tick > 0) {
             const st = Math.max(30, Math.round(d.tick * TPB));
             for (let k = (Math.floor(n.t / st) + 1) * st; k < te; k += st) if (!used.has(k)) { const q = pathAt(n, k); add('tick', k, 'touch', ty.bin, d.tickWeight, q.x, q.w, ty.bodyArea, d.combo, true); }
@@ -154,6 +155,7 @@ function samplePath(n, timing, sc) {
   const push = (t, x, w) => out.push(t, sc.pos(t), x, w);
   push(ta, a.x, a.w);
   for (const b of n.p) {
+    if (b.k === 'on') continue;
     const tb = timing.sec(b.t), e = a.e || 'linear', straight = sc.simple && (e === 'linear' || (a.x === b.x && a.w === b.w));
     if (tb > ta) {
       if (e === 'hold') { push(tb, a.x, a.w); push(tb, b.x, b.w); } else {
@@ -185,10 +187,10 @@ export function scanY(timing, spec, t) {
   return f < 1 ? 1 - f : f - 1;
 }
 
-/** 譜面の統計(密度・種類別の数)。 */
+/** 譜面の統計(密度・種類別の数)。触らなくてよい飾りは、合計に数えない。 */
 export function chartStats(chart, spec) {
-  const timing = new Timing(chart.timing), byType = new Map(), T = [];
-  for (const n of chart.notes) { byType.set(n.k, (byType.get(n.k) || 0) + 1); T.push(timing.sec(n.t)); }
+  const timing = new Timing(chart.timing), byType = new Map(), T = [], deco = new Set(spec.notes.filter((d) => d.trig === 'none' && (!d.long || d.hold === 'free')).map((d) => d.id));
+  for (const n of chart.notes) { byType.set(n.k, (byType.get(n.k) || 0) + 1); if (!deco.has(n.k)) T.push(timing.sec(n.t)); }
   T.sort((a, b) => a - b);
   let peak = 0;
   for (let i = 0, j = 0; i < T.length; i++) { while (T[i] - T[j] > 1) j++; peak = Math.max(peak, i - j + 1); }
@@ -196,5 +198,5 @@ export function chartStats(chart, spec) {
   const bins = new Array(48).fill(0);
   if (span > 0) for (const t of T) bins[Math.min(47, Math.floor(((t - T[0]) / span) * 48))]++;
   const rt = compileChart(chart, spec);
-  return { count: chart.notes.length, combo: rt.combo, byType, peak, avg: span > 0 ? T.length / span : 0, length: rt.end, bins, errors: rt.errors };
+  return { count: T.length, combo: rt.combo, byType, peak, avg: span > 0 ? T.length / span : 0, length: rt.end, bins, errors: rt.errors };
 }

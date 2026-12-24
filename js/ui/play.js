@@ -1,0 +1,115 @@
+// プレイ画面。
+import { clamp, mmss } from '../core/util.js';
+import { compileChart } from '../game/compile.js';
+import { PlaySession } from '../game/session.js';
+import { keyName } from '../game/input.js';
+import { autoKeys, howTo } from '../spec/model.js';
+import { NoteIcon } from '../editor/editor.js';
+import { Stage } from '../gfx/stage.js';
+import { NUM_FONT } from '../gfx/renderer.js';
+import { audio } from '../audio/engine.js';
+import { stretched } from '../audio/jobs.js';
+import { db } from '../core/storage.js';
+import { ENV, back, get, replace, saveScore, setting, songById, specById, speedOf, toast, useApp } from './store.js';
+import { Btn, Icon, Row, Slider, click, html, useEffect, useRef, useState, useWin } from './kit.js';
+import { G, clearClient, safeArea, setClient } from './gfx.js';
+import { PlayOptions } from './select.js';
+import { consentYT, makeSource, stopPreview } from './music.js';
+
+/** YouTube プレイヤーを置く場所。規約どおり 200x200px 以上で、何も重ねない。 */
+export function ytRect(w, h, sf, pos) {
+  if (h > w * 1.05) { const ww = Math.min(w, Math.max(200, h * 0.34) * (16 / 9)), hh = Math.max(200, (ww * 9) / 16); return { x: (w - ww) / 2, y: sf.t, w: ww, h: hh }; }
+  const hh = clamp(h * 0.36, 200, 330), ww = clamp((hh * 16) / 9, 200, Math.max(200, w * 0.3)), x = pos === 'right' ? w - sf.r - ww : sf.l; return { x, y: sf.t, w: ww, h: Math.min(hh, Math.max(200, (ww * 9) / 16)) };
+}
+export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], ...extra });
+let wake = null;
+export async function keepAwake(on) { if (ENV.artifact) return; try { if (on) wake = await navigator.wakeLock?.request('screen'); else { await wake?.release(); wake = null; } } catch { /* 未対応 */ } }
+export async function goFull() { try { const el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen && ENV.coarse) { await el.requestFullscreen({ navigationUI: 'hide' }); } } catch { /* 使えない環境 */ } }
+
+export function PlayScreen({ route }) {
+  const song = route.test?.song || songById(route.song), chart = route.test?.chart || song?.charts.find((c) => c.id === route.chart), spec = route.test?.spec || specById(chart?.specId), yt = song?.audio.type === 'youtube';
+  const [phase, setPhase] = useState('load'), [msg, setMsg] = useState(''), [needTap, setNeedTap] = useState(false), [opt, setOpt] = useState(false), [rate, setRateS] = useState(1), [loop, setLoop] = useState(null), [busy, setBusy] = useState(''), [, tick] = useState(0);
+  const touch = useRef(null), host = useRef(null), S = useRef(null), R = useRef({}), { w, h } = useWin(), sf = R.current.sf || (R.current.sf = safeArea()), st = useApp((s) => s.settings), rect = yt ? ytRect(w, h, sf, st.ytPos) : null;
+  R.current.rect = rect; const hold = useRef(null), [ring, setRing] = useState(0);
+  // この仕様で初めて出会うノーツ(遊ぶ前に取り方を見せる)
+  const [fresh] = useState(() => { if (!chart || !get().settings.intro || route.auto || route.test || route.replay || route.practice) return []; const seen = get().settings.seenHelp[spec.id] || [], used = new Set(chart.notes.map((n) => n.k)); return spec.notes.filter((n) => used.has(n.id) && n.trig !== 'none' && !seen.includes(n.id)); });
+
+  useEffect(() => {
+    let dead = false; G.cover = false; stopPreview(); keepAwake(true); if (!yt || h > w) goFull(); R.current.sf = safeArea();
+    (async () => {
+      if (!song || !chart) { setMsg('譜面が見つかりません。'); setPhase('error'); return; }
+      if (yt && !(await consentYT())) { back(); return; }
+      let src;
+      try {
+        await audio.unlock(); src = await makeSource(song.audio, { host: host.current }); await audio.loadCustom(spec.sounds);
+        await Promise.all([document.fonts?.load(`40px ${NUM_FONT}`, '0123456789COMBOJUSTPERFECT'), document.fonts?.load(`40px ${NUM_FONT}`, spec.judge.tiers.map((t) => t.name).join(''))].map((p) => p?.catch?.(() => {})));
+        if (dead) { src.dispose(); return; }
+        if (yt) { src.on('state', (s, i) => { if (s === 'error') { setMsg(i); setPhase('error'); } }); src.on('needtap', () => setNeedTap(true)); await src.prepare(route.from ?? song.audio.start ?? 0); if (dead) return src.dispose(); }
+      } catch (e) { if (!dead) { setMsg((m) => m || (e.message === 'nofile' ? 'この曲の音声が端末にありません。「譜面を描く」→ 曲の管理から、音声ファイルを選び直してください。' : e.message === 'blocked' || e.message === 'file' ? src?.info || '曲を読み込めませんでした。' : e.message)); setPhase('error'); } return; }
+      R.current.src = src; build();
+      if (fresh.length) setPhase('intro'); else if (yt || !audio.ready) setPhase('ready'); else { setPhase('go'); setTimeout(() => !dead && begin(), route.quick ? 120 : 650); }
+    })();
+    const vis = () => { if (document.hidden) S.current?.pause(); else keepAwake(true); }; document.addEventListener('visibilitychange', vis);
+    const off = audio.onState((s) => { if (s !== 'running' && S.current?.state === 'playing' && !yt) S.current.pause(); });
+    return () => { dead = true; off(); document.removeEventListener('visibilitychange', vis); if (S.current) { clearClient(S.current.client); S.current.dispose(); } R.current.src?.dispose(); keepAwake(false); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+  }, []);
+
+  function build() {
+    if (S.current) { clearClient(S.current.client); S.current.dispose(); }
+    const o = playOpts(get().settings, spec), rp = R.current.replay, seed = rp?.opts?.seed ?? Math.floor(Math.random() * 1e6), mods = rp ? { mirror: rp.opts?.mirror, random: rp.opts?.random, seed } : { mirror: o.mirror, random: o.random, seed };
+    const rt = compileChart(chart, spec, mods), stage = new Stage(spec); if (chart.lines) stage.setLines(chart.lines);
+    G.r.setSpec(spec, true); G.r.resize(innerWidth, innerHeight, G.r.dpr); G.r.prewarm(rt.chan.texts); stopAnim();
+    const start = route.from ?? song.audio.start ?? 0, se = new PlaySession({ rt, stage, renderer: G.r, source: R.current.src, touchEl: touch.current, opts: o, auto: !!route.auto, replay: rp?.rec || null, from: start, to: song.audio.end ?? null }, {
+      onState: (s) => { if (s === 'playing') { setNeedTap(false); setPhase('play'); } else if (s === 'waiting') setPhase('wait'); else if (s === 'paused') { setPhase('pause'); setOpt(false); } },
+      onFail: (r) => { R.current.res = r; setPhase('fail'); }, onEnd: (r) => finish(r, mods),
+    });
+    se.songStart = song.audio.start || 0; se.recording = !route.auto && !route.test && !route.practice && !rp;
+    const lay = () => { stage.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: o.laneWidth, judge: o.judgeLine, tilt: o.tilt }); se.input?.refresh(); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
+    se.client = { frame: () => se.frame(), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
+    return se;
+  }
+  const stopAnim = () => { G.r.reset(); };
+  const learned = () => { const h = get().settings.seenHelp; setting({ seenHelp: { ...h, [spec.id]: [...new Set([...(h[spec.id] || []), ...fresh.map((n) => n.id)])] } }); begin(); };
+  async function begin() {
+    const ok = await audio.unlock(); if (!ok && !yt) { setPhase('ready'); return; }
+    if (route.replay && !R.current.replay) { const r = await db.get('replays', chart.id); if (!r) { toast('リプレイがありません', 'err'); back(); return; } R.current.replay = r; build(); }
+    S.current.start();
+  }
+  async function finish(r, mods) {
+    if (route.test) { back('editor'); return; } if (route.auto || route.replay || route.practice || (R.current.rate || 1) !== 1) { replace('result', { song: song.id, chart: chart.id, res: r, unsaved: route.auto ? '自動プレイ' : route.replay ? 'リプレイ' : '練習' }); return; }
+    const s = await saveScore(song, chart, { ...r, replayOpts: mods }); replace('result', { song: song.id, chart: chart.id, res: { ...r, rec: null }, better: s.better, old: s.old });
+  }
+  const pause = () => { audio.play('ui', 0, 0.4); S.current?.pause(); };
+  // 誤操作よけ: 2回タップ / 長押し / 1回 から選べる
+  const pd = (e) => { e.stopPropagation(); const m = st.pauseMode; if (m === 'tap') return pause(); if (m === 'hold') { const t0 = performance.now(), f = () => { const p = (performance.now() - t0) / 450; setRing(Math.min(1, p)); if (p >= 1) { setRing(0); pause(); } else hold.current = requestAnimationFrame(f); }; hold.current = requestAnimationFrame(f); } else { const n = performance.now(); if (n - (R.current.tap || 0) < 420) { setRing(0); pause(); } else { R.current.tap = n; setRing(0.5); setTimeout(() => setRing(0), 420); } } };
+  const pu = () => { cancelAnimationFrame(hold.current); if (st.pauseMode === 'hold') setRing(0); };
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !get().dialog) { e.preventDefault(); if (opt) setOpt(false); else if (phase === 'pause') resume(); else if (phase === 'play' || phase === 'wait') pause(); else if (phase === 'error' || phase === 'load' || phase === 'ready' || phase === 'intro') back(); } else if ((phase === 'ready' || phase === 'intro') && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); phase === 'intro' ? learned() : begin(); } else if (phase === 'pause' && e.code === 'KeyR' && !e.ctrlKey) retry(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
+  const resume = async () => { await audio.unlock(); S.current.opts = playOpts(get().settings, spec); const o = S.current.opts; S.current.travel = spec.speed.base / o.speed; S.current.jOff = o.judgeOffset / 1000; S.current.vOff = o.visualOffset / 1000; S.current.sOff = (yt ? o.youtubeOffset : o.audioOffset) / 1000; S.current.lay(); S.current.resume(); };
+  const retry = async () => { await audio.unlock(); const src = R.current.src; src.pause(); const se = build(); se.start(); };
+  async function setRate(r) {
+    const src = R.current.src, se = S.current; r = clamp(r, 0.25, 2); if (yt) { const a = src.rates(); r = a.reduce((x, y) => (Math.abs(y - r) < Math.abs(x - r) ? y : x), 1); }
+    if (src.kind === 'buffer' && r !== 1) { const c = (R.current.alts ||= new Map()); if (!c.has(r)) { setBusy('速さを変えた音を作っています…'); try { c.set(r, await stretched(src.buffer, r)); } catch { c.set(r, null); } setBusy(''); } src.setStretched(c.get(r), r); }
+    R.current.rate = r; setRateS(r); se.setRate(r);
+  }
+  const jump = (d) => { const se = S.current, t = clamp((se.pausedAt ?? se.timeAt(performance.now() / 1000) + chart.offset) + d, 0, R.current.src.duration || 1e4); se.seek(t); tick((n) => n + 1); };
+  const setAB = () => { const se = S.current, t = se.pausedAt ?? se.timeAt(performance.now() / 1000) + chart.offset; if (!loop) setLoop({ a: t, b: null }); else if (loop.b == null && t > loop.a + 0.5) { const l = { a: loop.a, b: t }; setLoop(l); se.from = l.a; se.to = l.b; se.loop = true; } else { setLoop(null); se.loop = false; se.to = null; se.from = song.audio.start || 0; } };
+  const keys = !ENV.coarse && (st.keys[spec.id] || (spec.keys.length ? spec.keys : autoKeys(spec.stage.lanes))), box = 'inset:0;' + (rect && h > w * 1.05 ? `padding-top:${rect.y + rect.h + 12}px` : rect ? (st.ytPos === 'right' ? `padding-right:${w - rect.x + 12}px` : `padding-left:${rect.x + rect.w + 12}px`) : ''), right = !(rect && st.ytPos === 'right' && w > h);
+  // YouTube のプレイヤーには何も重ねない
+  const menuAt = rect && h > w ? `top:${(rect.y + rect.h + h) / 2}px;max-height:${h - rect.y - rect.h - 16}px` : rect ? `left:${st.ytPos === 'right' ? rect.x / 2 : (rect.x + rect.w + w) / 2}px;width:min(430px,${w - rect.w - 24}px)` : '', sheetAt = !rect ? '' : h > w ? `max-height:${h - rect.y - rect.h}px` : st.ytPos === 'right' ? `left:0;right:auto;width:min(460px,${rect.x}px)` : `width:min(460px,${w - rect.x - rect.w}px)`;
+  const kindOff = yt ? 'youtubeOffset' : 'audioOffset';
+  return html`<div class="play" style=${rect && h > w ? `background:linear-gradient(#000 0 ${rect.y + rect.h}px,#0000 0)` : ''}><div class="touch" ref=${touch}></div>${yt ? html`<div class="yt" ref=${host} style=${`left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px`}></div>` : null}
+    ${['play', 'wait', 'go'].includes(phase) ? html`<button type="button" class="pbtn" style=${`top:${(rect && h > w ? rect.y + rect.h : sf.t) + 4}px;${right ? `right:${sf.r + 2}px` : `left:${sf.l + 2}px`}`} aria-label="一時停止" onPointerDown=${pd} onPointerUp=${pu} onPointerCancel=${pu} onPointerLeave=${pu} onClick=${(e) => e.detail === 0 && pause()}><i></i>${ring ? html`<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#ffe500" stroke-width="5" stroke-dasharray=${`${ring * 132} 200`} /></svg>` : null}<${Icon} n="pause" s="18" /></button>` : null}
+    ${route.practice && ['play', 'pause', 'wait'].includes(phase) ? html`<div class="prac"><${Btn} icon="rewind" title="5秒戻る" onClick=${() => jump(-5)} /><${Btn} title="遅くする" onClick=${() => setRate(rate - (yt ? 0.25 : 0.1))}>−<//><span>${rate.toFixed(2)}倍</span><${Btn} title="速くする" onClick=${() => setRate(rate + (yt ? 0.25 : 0.1))}>+<//><${Btn} pressed=${!!loop} onClick=${setAB}>${!loop ? '区間の始点' : loop.b == null ? '区間の終点' : 'くり返し解除'}<//></div>` : null}
+    ${phase === 'load' ? html`<div class="ready" style=${box}><h2>${song?.title}</h2><p>${yt ? 'YouTubeプレイヤーを準備しています…' : '曲を準備しています…'}</p></div>` : null}
+    ${phase === 'intro' ? html`<div class="ready intro" style=${box}><h2>${fresh.length === chart.notes.length || !(st.seenHelp[spec.id] || []).length ? 'ノーツの取り方' : '新しいノーツ'}</h2><ul>${fresh.map((n) => html`<li key=${n.id}><${NoteIcon} n=${n} /><b>${n.name}</b><span>${howTo(n)}</span></li>`)}</ul>${keys ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}<button type="button" class="cta" onClick=${click(learned)}><i></i><span>はじめる</span></button></div>` : null}
+    ${phase === 'ready' ? html`<div class="ready" style=${box} onClick=${begin}><h2>${song.title}</h2><div class="big">タップして開始</div>${yt ? html`<p>広告が流れたときは、曲が始まるまで待ってからノーツが動き出します。</p>` : null}${keys && !yt ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}</div>` : null}
+    ${phase === 'wait' && yt ? html`<div class="ready" style=${box + ';background:#0006;pointer-events:none'}><div class="big">${needTap ? 'プレイヤーの再生ボタンを押してください' : '曲の再生を待っています'}</div><p>${needTap ? 'ブラウザの制限で、自動では再生できませんでした。動画の中の再生ボタンを押すと始まります。' : '広告や読み込みが終わると、自動で始まります。'}</p></div>` : null}
+    ${phase === 'error' ? html`<div class="ready" style=${box}><h2>再生できません</h2><p>${msg}</p><${Btn} onClick=${() => back()} cls="inv">戻る<//></div>` : null}
+    ${busy ? html`<div class="ready" style="inset:0;background:#000a;z-index:9"><div class="big">${busy}</div></div>` : null}
+    ${phase === 'pause' && !opt ? html`<div class="pmenu" role="dialog" aria-label="一時停止" style=${menuAt}><h2>一時停止</h2><div class="g"><button type="button" class="cta" onClick=${click(resume)}><i></i><span>つづける</span></button><${Btn} icon="rewind" onClick=${retry}>最初から<//></div><div class="g"><${Btn} icon="gear" onClick=${() => setOpt(true)}>プレイ設定<//><${Btn} icon="close" onClick=${() => back()}>やめる<//></div>
+      <${Row} label="音とのズレを直す" hint=${`ノーツが音より早いと感じたら増やす。${yt ? 'YouTubeの曲' : 'この端末'}全体に効きます`}><${Slider} label="音とのズレ" value=${st[kindOff]} min=${-300} max=${400} step=${1} unit="ms" reset=${0} onChange=${(v) => setting({ [kindOff]: v })} /><//>
+      <p style="font-size:13px;color:#5b5b66">${mmss(S.current?.pausedAt || 0)} で停止中。再開すると${st.rewind}秒戻って始まります。</p></div>` : null}
+    ${phase === 'pause' && opt ? html`<div style="color:#000"><${PlayOptions} spec=${spec} inPlay style=${sheetAt} onClose=${() => setOpt(false)} /></div>` : null}
+    ${phase === 'fail' ? html`<div class="pmenu" role="dialog" aria-label="ライフが無くなりました" style=${menuAt}><h2>ライフが無くなりました</h2><div class="g"><button type="button" class="cta" onClick=${click(retry)}><i></i><span>もう一度</span></button><${Btn} onClick=${() => finish(R.current.res, {})}>結果を見る<//></div><div class="g"><${Btn} onClick=${() => { setting({ noFail: true }); retry(); }}>ライフ0でも続ける設定で<//><${Btn} onClick=${() => back()}>やめる<//></div></div>` : null}
+  </div>`;
+}

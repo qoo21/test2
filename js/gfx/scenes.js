@@ -173,5 +173,27 @@ vec3 scene(vec2 q){
 vec3 scene(vec2 q){ float y=uV.y+.02-q.y; vec3 a=uC[0], b=uC[1], c; if(y>.002){ float z=.32/y; vec2 g=vec2((q.x-uV.x)*z*4.,z*3.+uT*1.2), f=abs(fract(g)-.5), w=fwidth(g); vec2 L=smoothstep(w*1.6,vec2(0.),.5-f); float fd=smoothstep(.0,.32,y); c=a*max(L.x,L.y)*fd*(.6+.5*uBeat)+b*exp(-y*22.)*(.5+.6*uBeat); } else c=b*exp(y*9.)*(.42+.5*uBeat)+stars(q,44.)*.7; return c; }`],
   wave: ['波', 0.9, '3色の波が重なる', `
 vec3 scene(vec2 q){ vec3 c=mix(uC[0],uC[1],.5+q.x*.4)*.06*(1.-smoothstep(-.5,.5,q.y)); for(int i=0;i<3;i++){ float fi=float(i), b=.16-fi*.15, am=.07+.02*fi; float ln=0.; for(int k=0;k<14;k++){ float fk=float(k), y=q.y-b+fk*(.010+.004*fi)-am*sin(q.x*(2.4+fi*.8)+uT*(.45+fi*.2)+fi*2.+fk*.085)-.035*sin(q.x*6.3-uT*.8+fi+fk*.14)*(1.+uBeat*.7); ln+=smoothstep(.0030,.0006,abs(y))*(1.-fk*.062); } c+=uC[i]*ln*(.75+.4*uBeat); } return c; }`],
+  silk: ['絹', 0.9, '細い光の帯が、ゆっくりねじれる', `
+vec4 rib(vec2 q,float k,float n,vec3 ca,vec3 cb){
+  float t=uT*.13+k*4.7, x=q.x*(1.05+k*.11)+k*2.3, c=.17*sin(x*1.35+t)+.09*sin(x*2.6-t*1.7+k*3.)+.03*sin(x*5.1+t*2.1), w=.17*sin(x*.95-t*.9+k*2.1)+.10*sin(x*2.05+t*.6)+.035*sin(x*4.4-t*1.4); w*=1.+.18*uBeat;
+  float a=abs(w)+.010, u=(q.y-c)/a, in1=smoothstep(1.,.96,abs(u)); if(abs(u)>1.) return vec4(0.);
+  float sl=clamp(.5+.5*sin(u*1.25*sign(w)+x*1.1+t*2.4),0.,1.), px=n*.5/(a*uRes.y), f=abs(fract(u*n*.5)-.5)*2., ln=smoothstep(max(.0,1.-px*2.6),1.,f)*min(1.,.9/px); float fd=.34+.66*sl*sl;
+  vec3 col=mix(ca,cb,clamp(.5+.5*u*sign(w)*.8+q.x*.25,0.,1.)); float tw=exp(-abs(w)*22.); return vec4(col*(ln*fd*1.05+sl*sl*sl*.13+.022)+vec3(1.)*(ln*pow(sl,7.)*.55+tw*ln*.35),1.)*in1;
+}
+vec3 scene(vec2 q){
+  q.y-=.06; vec3 c=mix(mix(uC[0],uC[1],.4)*.13,uC[0]*.018,smoothstep(-.55,.6,q.y))+mix(uC[1],uC[2],.3)*.05*exp(-length((q-vec2(.35,-.3))*vec2(.8,1.4))*2.6);
+  c+=rib(q+vec2(0.,-.16),2.,34.,uC[1],uC[2]).rgb*.42; c+=rib(q+vec2(.1,.02),1.,46.,uC[0],mix(uC[1],vec3(1.),.2)).rgb*.95; c+=rib(q+vec2(-.2,.12),.0,30.,uC[2],uC[0]).rgb*.6; return c*(.92+.22*uEn);
+}`],
+  aura: ['光のにじみ', 0.35, '3色の光が、ゆっくり混ざる', `
+vec3 scene(vec2 q){
+  float t=uT*.09; vec2 p=q+.10*vec2(sin(q.y*2.6+t*3.),cos(q.x*2.1-t*2.3)); vec3 c=uC[0]*.035;
+  vec2 a=vec2(sin(t*1.1)*.75,-.34+.16*cos(t*1.7)), b=vec2(.55+.4*cos(t*.8+1.),.10+.26*sin(t*1.3)), d=vec2(-.62+.3*sin(t*.7+2.),.30+.18*cos(t*.9));
+  c+=uC[0]*.62*exp(-dot(p-a,p-a)*3.1); c+=uC[1]*.46*exp(-dot(p-b,p-b)*4.2); c+=uC[2]*.24*exp(-dot(p-d,p-d)*5.); c+=mix(uC[0],uC[1],.5)*.10*uBeat*exp(-dot(p-a,p-a)*2.); return c*.8;
+}`],
+  ink: ['絵の具', 0.7, '3色の絵の具が、混ざらずに流れる', `
+vec3 scene(vec2 q){
+  float t=uT*.045; vec2 p=q*1.35+vec2(t*.6,t*.25), r=vec2(fbm(p*1.2+vec2(0.,t)),fbm(p*1.2+vec2(5.2,1.3-t))), s=vec2(fbm(p+2.4*r+vec2(1.7,9.2)),fbm(p+2.4*r+vec2(8.3,2.8)+t)); float f=fbm(p*1.1+2.2*s), e=.006, v=fract(f*2.7+q.y*.22-q.x*.12+t*.9+.012*uBeat);
+  vec3 c=uC[0]; c=mix(c,uC[1],smoothstep(.36-e,.36+e,v)); c=mix(c,vec3(1.),smoothstep(.60-e,.60+e,v)*.94); c=mix(c,uC[2],smoothstep(.655-e,.655+e,v)); c=mix(c,uC[0],smoothstep(1.-e*2.,1.,v)); float l=fbm(p*1.7+3.*s+3.), g=fbm(p*5.+6.*s); return c*(.56+.52*l+.12*g)*(1.+.08*uBeat);
+}`],
 };
-export const BG_LIST = [['gate', 0], ['city', 0], ['stage', 0], ['stars', 0], ['aurora', 0], ['water', 0], ['kaleido', 0], ['eq', 0], ['rain', 0], ['petals', 0], ['wire', 0], ['jacket', 0], ['glitch', 0], ['atlas', 0], ['shape', 0], ['grid', 0], ['wave', 0]].map(([id]) => [id, SCENES[id][0]]);
+export const BG_LIST = [['gate', 0], ['city', 0], ['stage', 0], ['stars', 0], ['aurora', 0], ['water', 0], ['kaleido', 0], ['eq', 0], ['rain', 0], ['petals', 0], ['wire', 0], ['jacket', 0], ['glitch', 0], ['atlas', 0], ['shape', 0], ['grid', 0], ['wave', 0], ['silk', 0], ['aura', 0], ['ink', 0]].map(([id]) => [id, SCENES[id][0]]);

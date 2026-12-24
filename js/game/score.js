@@ -17,7 +17,7 @@ export class Score {
   }
   /** @returns {boolean} ライフが尽きた瞬間だけ true */
   apply(ev) {
-    const { it, tier } = ev, T = this.spec.judge.tiers[tier], miss = tier === this.miss, d = it.n.d;
+    const { it } = ev, own = this.rt.segs?.[ev.seg || 0]?.spec || this.spec, L = own.judge.tiers, T = L[ev.tier], miss = ev.tier === L.length - 1, d = it.d || it.n.d, tier = this.map(own, ev.tier);
     if (it.kind === 'mine') {
       if (!miss) return false;
       this.mines++; this.combo = 0;
@@ -41,6 +41,8 @@ export class Score {
     }
     return false;
   }
+  /** ほかの仕様の判定を、この仕様の段階に当てはめる(最高→最高、ミス→ミス、間は順番の割合で)。 */
+  map(own, tier) { const n = this.miss, m = own.judge.tiers.length - 1; return own === this.spec || m === n ? tier : tier === 0 ? 0 : tier === m ? n : Math.max(1, Math.min(n - 1, Math.round((tier / m) * n))); }
   ghostBreak() { this.combo = 0; }
   get rate() { return this.raw / this.rt.weight; }
   get score() {

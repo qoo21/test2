@@ -6,23 +6,25 @@ import { jacketUrl } from '../gfx/jacket.js';
 import { G } from './gfx.js';
 import { preview, stopPreview } from './music.js';
 import { nowSong, skinId } from './skins.js';
+import { HomePicker, Legal, MAIN, SUB, VIEWS, countOf, isWide } from './homes.js';
 
-const MAIN = [{ k: 'play', t: '遊ぶ', go: ['select'], i: 'play' }, { k: 'edit', t: '譜面を描く', go: ['select', { mode: 'edit' }], i: 'pen' }, { k: 'spec', t: '仕様を作る', go: ['specs'], i: 'layers' }];
-const SUB = [['library', '読み込み', 'folder'], ['calib', 'タイミング調整', 'wave'], ['settings', '設定', 'gear'], ['help', '使い方', 'help']];
-const Subs = ({ open }) => html`<nav class="hnav" aria-label="その他">${SUB.map(([k, t, i]) => html`<${Btn} key=${k} icon=${i} onClick=${() => open([k])}>${t}<//>`)}${ENV.artifact ? html`<claude-share></claude-share>` : null}</nav>`;
+const Subs = ({ open }) => html`<nav class="hnav" aria-label="その他">${SUB.map(([k, t, i]) => html`<${Btn} key=${k} icon=${i} onClick=${() => open([k])}>${t}<//>`)}</nav>`;
+
+/** これまでの4種類を横長で並べるか。画面全体の「port」の条件(main.js)と合わせる。 */
+const flat = (w, h) => w > h * 1.05 && !(w < 900 && h >= 560);
 
 export function Home() {
-  const { w, h } = useWin(), id = useApp(() => skinId()), song = useApp(() => nowSong()), [hot, setHot] = useState(0), [hit, setHit] = useState(-1);
-  useEffect(() => { G.cover = false; if (song && audio.ready) preview(song); }, [song?.id]); useEffect(() => () => stopPreview(), []);
+  const { w, h } = useWin(), id = useApp(() => skinId()), ui = useApp((s) => (VIEWS[s.settings.homeUI] || s.settings.homeUI === 'skin' ? s.settings.homeUI : 'line')), song = useApp(() => nowSong()), [hot, setHot] = useState(0), [hit, setHit] = useState(-1), [pick, setPick] = useState(false), old = ui === 'skin', n = countOf(ui);
+  useEffect(() => { G.cover = false; if (song && audio.ready) preview(song); }, [song?.id]); useEffect(() => () => stopPreview(), []); useEffect(() => { setHot(0); }, [ui]);
   const open = (a) => { audio.unlock(); go(...a); }, press = (i) => () => { if (hit >= 0) return; audio.unlock(); audio.play('decide', 0, 0.5); setHot(i); setHit(i); setTimeout(() => go(...MAIN[i].go), get().settings.motion ? 190 : 0); };
-  useEffect(() => { const k = (e) => { if (get().dialog || e.ctrlKey || e.metaKey) return; const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); audio.play('ui', 0, 0.35); setHot((x) => (x + (id === 'highway' ? d : -d) + 3) % 3); } else if ((e.key === 'Enter' || e.code === 'Space') && !/BUTTON|A/.test(e.target.tagName)) { e.preventDefault(); press(hot)(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
-  const V = { highway: Highway, jacket: Cover, booth: Booth, atlas: Atlas }[id], it = (i) => ({ type: 'button', onClick: press(i), onPointerEnter: (e) => e.pointerType === 'mouse' && setHot(i), onFocus: () => setHot(i), 'data-k': MAIN[i].k });
-  return html`<main class=${`scr home h-${id}`}><${V} w=${w} h=${h} it=${it} hot=${hot} hit=${hit} open=${open} song=${song} /></main>`;
+  useEffect(() => { const k = (e) => { if (get().dialog || e.ctrlKey || e.metaKey) return; if (pick) { if (e.key === 'Escape') setPick(false); return; } const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key], v = { ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); audio.play('ui', 0, 0.35); setHot((x) => (old ? (x + (id === 'highway' ? d : -d) + 3) % 3 : (x + v + n) % n)); } else if ((e.key === 'Enter' || e.code === 'Space') && !/BUTTON|A/.test(e.target.tagName)) { e.preventDefault(); if (hot < 3) press(hot)(); else open([SUB[hot - 3][0]]); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
+  const V = old ? { highway: Highway, jacket: Cover, booth: Booth, atlas: Atlas }[id] : VIEWS[ui], it = (i) => ({ type: 'button', onClick: press(i), onPointerEnter: (e) => e.pointerType === 'mouse' && setHot(i), onFocus: () => setHot(i), 'data-k': MAIN[i].k }), at = Math.min(hot, n - 1);
+  return html`<main class=${`scr home ${old ? 'h-' + id : 'hm hm-' + ui} ${(old ? flat(w, h) : isWide(w, h)) ? 'yoko' : 'tate'}`}><${V} key=${ui} w=${w} h=${h} it=${it} hot=${at} hit=${hit} open=${open} press=${press} setHot=${setHot} song=${song} /><div class="hfoot"><button type="button" class="hpk" onClick=${click(() => setPick(!pick))}><${Icon} n="palette" s="16" />ホームのデザイン</button>${old && ENV.artifact ? html`<claude-share></claude-share>` : null}<${Legal} /></div>${pick ? html`<${HomePicker} onClose=${() => setPick(false)} />` : null}</main>`;
 }
 
 /** レーン。画面上の高さを決めてから、傾いた面の上の位置へ直す。 */
 function Highway({ w, h, it, hot, hit, open }) {
-  const land = w > h * 1.05, a = (62 * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), d = h, vy = h * (land ? 0.12 : 0.2), oy = vy + (d * c) / s, L = (y) => ((h - y) * d) / ((y - oy) * s + c * d), W = land ? Math.min(w * 1.3, h * 2.5) : w * 1.55;
+  const land = flat(w, h), a = (62 * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), d = h, vy = h * (land ? 0.12 : 0.2), oy = vy + (d * c) / s, L = (y) => ((h - y) * d) / ((y - oy) * s + c * d), W = land ? Math.min(w * 1.3, h * 2.5) : w * 1.55;
   const R = land ? [[0.665, 0.905, 12, 76], [0.43, 0.6, 5, 72], [0.285, 0.385, 20, 77]] : [[0.735, 0.855, 13, 74], [0.555, 0.645, 6, 74], [0.435, 0.5, 16, 78]];
   const box = (i) => { const [y0, y1, x, ww] = R[i], l0 = L(y1 * h), l1 = L(y0 * h), ym = ((y0 + y1) / 2) * h, lm = L(ym), sc = d / (d + lm * s), k = ((L(ym - 1) - L(ym + 1)) / 2) * sc, fs = Math.min((y1 - y0) * h * 0.62, (W * sc * ww) / 100 / 6.1); return `bottom:${l0.toFixed(1)}px;height:${(l1 - l0).toFixed(1)}px;left:${x}%;width:${ww}%;--fs:${(fs / sc).toFixed(1)}px;--k:${k.toFixed(3)};--i:${i}`; };
   const X = (u, y) => (w / 2 + ((u - 0.5) * W * (y - vy)) / (h - vy)).toFixed(1), top = vy + h * 0.02, ty = R[1][0] * h, poly = (u0, u1, y0, y1) => `${X(u0, y1)},${y1} ${X(u1, y1)},${y1} ${X(u1, y0)},${y0} ${X(u0, y0)},${y0}`, step = L(h * 0.72) * 0.5;
@@ -44,7 +46,7 @@ function Booth({ it, hot, hit, open, song }) {
   const vol = useApp((s) => s.settings.volMusic), C = ['#2fe86b', '#ff8a1f', '#39b8ff'];
   return html`<div class="deck"><div class="lcd"><b class="logo">OTOGRAPH</b><p>${song ? song.title : ''}</p><${Meter} /></div>
     <${Jog} song=${song} /><div class="pads">${MAIN.map((m, i) => html`<button key=${m.k} ...${it(i)} class=${`pad big ${hot === i ? 'on' : ''} ${hit === i ? 'hit' : ''}`} style=${`--led:${C[i]}`}><b>${m.t}</b></button>`)}${SUB.map(([k, t]) => html`<button type="button" key=${k} class="pad" onClick=${click(() => open([k]))}><b>${t}</b></button>`)}</div>
-    <label class="fad"><span>曲の音量</span><input type="range" min="0" max="1" step="0.01" value=${vol} aria-label="曲の音量" onInput=${(e) => setting({ volMusic: +e.target.value })} /></label></div>${ENV.artifact ? html`<nav class="hnav"><claude-share></claude-share></nav>` : null}`;
+    <label class="fad"><span>曲の音量</span><input type="range" min="0" max="1" step="0.01" value=${vol} aria-label="曲の音量" onInput=${(e) => setting({ volMusic: +e.target.value })} /></label></div>`;
 }
 /** 拍で跳ねる音量計。 */
 export function Meter({ n = 22 }) {
@@ -62,10 +64,10 @@ export function Jog({ song, onTurn, children }) {
 
 /** 星図。3つの大きい星と4つの小さい星を、星座のように線で結ぶ。 */
 function Atlas({ w, h, it, hot, hit, open }) {
-  const land = w > h * 1.05, P = land ? [[27, 63], [50, 29], [73, 60], [88, 27], [92, 48], [90, 70], [84, 89]] : [[34, 34], [66, 50], [34, 66], [14, 87], [38, 82], [62, 88], [86, 82]], E = land ? [[0, 1], [1, 2], [2, 0], [2, 5], [5, 4], [4, 3], [5, 6]] : [[0, 1], [1, 2], [2, 0], [2, 4], [4, 3], [4, 5], [5, 6]];
+  const land = flat(w, h), P = land ? [[27, 63], [50, 29], [73, 60], [88, 27], [92, 48], [90, 70], [84, 89]] : [[34, 34], [66, 50], [34, 66], [14, 87], [38, 82], [62, 88], [86, 82]], E = land ? [[0, 1], [1, 2], [2, 0], [2, 5], [5, 4], [4, 3], [5, 6]] : [[0, 1], [1, 2], [2, 0], [2, 4], [4, 3], [4, 5], [5, 6]];
   return html`<svg class="cons" viewBox=${`0 0 ${w} ${h}`} aria-hidden="true">${E.map(([a, b], i) => html`<line key=${i} x1=${(P[a][0] * w) / 100} y1=${(P[a][1] * h) / 100} x2=${(P[b][0] * w) / 100} y2=${(P[b][1] * h) / 100} pathLength="1" style=${`--i:${i}`} />`)}</svg><h1 class="logo">OTOGRAPH</h1>
     ${MAIN.map((m, i) => html`<button key=${m.k} ...${it(i)} class=${`star big ${hot === i ? 'on' : ''} ${hit === i ? 'hit' : ''}`} style=${`left:${P[i][0]}%;top:${P[i][1]}%;--i:${i}`}><${Star} n=${8} /><b>${m.t}</b></button>`)}
-    ${SUB.map(([k, t], j) => html`<button type="button" key=${k} class="star" onClick=${click(() => open([k]))} style=${`left:${P[j + 3][0]}%;top:${P[j + 3][1]}%;--i:${j + 3}`}><${Star} n=${4} /><b>${t}</b></button>`)}${ENV.artifact ? html`<nav class="hnav"><claude-share></claude-share></nav>` : null}`;
+    ${SUB.map(([k, t], j) => html`<button type="button" key=${k} class="star" onClick=${click(() => open([k]))} style=${`left:${P[j + 3][0]}%;top:${P[j + 3][1]}%;--i:${j + 3}`}><${Star} n=${4} /><b>${t}</b></button>`)}`;
 }
 /** n本の光をもつ星。 */
 export const Star = ({ n = 8, r = 0.34 }) => { const p = []; for (let i = 0; i < n * 2; i++) { const a = (i * Math.PI) / n - Math.PI / 2, q = i % 2 ? r * (n > 4 ? 1.25 : 0.72) : n > 4 && i % 4 ? 0.62 : 1; p.push(`${(50 + Math.cos(a) * 48 * q).toFixed(1)},${(50 + Math.sin(a) * 48 * q).toFixed(1)}`); } return html`<svg class="st" viewBox="0 0 100 100" aria-hidden="true"><polygon points=${p.join(' ')} /></svg>`; };

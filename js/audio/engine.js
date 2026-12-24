@@ -36,6 +36,8 @@ class AudioEngine {
   ctxAt(x) { return this.clock.ready ? this.clock.at(x) : this.ctx ? this.ctx.currentTime + (x - perf()) : 0; }
   /** 音が実際に耳に届くまでの遅れ(ブラウザの申告値)。 */
   get latency() { const c = this.ctx; if (!c) return 0; const o = c.outputLatency; if (Number.isFinite(o) && o > 0 && o < 0.6) return o; const b = c.baseLatency; return Number.isFinite(b) && b < 0.3 ? b : 0; }
+  /** 今鳴っている曲の波形を a に入れる。音が出ていなければ false。 */
+  wave(a) { if (!this.ready) return false; if (!this.an) { this.an = this.ctx.createAnalyser(); this.an.fftSize = 2048; this.gMusic.connect(this.an); } try { this.an.getFloatTimeDomainData(a); } catch { return false; } return true; }
   has(id) { return this.buf.has(id) || this.custom.has(id); }
   /** 効果音。when は音の時計での時刻(0 なら今すぐ)。 */
   play(id, when = 0, gain = 1, rate = 1) {

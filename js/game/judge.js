@@ -166,7 +166,7 @@ export class Judge {
     for (const n of this.longs) {
       if (t < n.t || t > n.t1 || n.dead) { n.holding = false; continue; }
       if (this.auto) n.holding = true;
-      else if (n.d.hold === 'press') n.holding = n.touch != null && this.touches.has(n.touch);
+      else if (n.d.hold === 'press' && n.hasHead) n.holding = n.touch != null && this.touches.has(n.touch);
       else if (n.d.hold === 'mash') n.holding = false;
       else n.holding = !!this.coversPath(n, t);
       if (n.holding) n.lastHold = t;
@@ -174,13 +174,13 @@ export class Judge {
   }
 
   // ---- 入力 ----
-  /** 押した。hits:[{line,u0,u1,d}] u はレーン座標、d は他のラインとの優先度(0が最優先)。 */
-  press(id, t, hits, y = 0, key = false) {
+  /** 押した。hits:[{line,u0,u1,d}] u はレーン座標、d は他のラインとの優先度(0が最優先)。idle=触れたことだけ覚えて、ノーツは取らない */
+  press(id, t, hits, y = 0, key = false, idle = false) {
     this.advance(t);
     const tc = { id, hits, y, key, g: 0, gUsed: -1, t };
     this.touches.set(id, tc);
     if (this.auto) return null;
-    const it = this.choose(tc, t, 'press');
+    const it = idle ? null : this.choose(tc, t, 'press');
     let used = null;
     if (it) {
       used = it;
@@ -190,12 +190,13 @@ export class Judge {
       } else this.finish(it, this.tierOf(it, t - it.t), t - it.t, tc);
     }
     for (const n of this.longs) {
-      if (n.d.hold === 'mash' && t >= n.t - 0.05 && t <= n.t1 && n.count < n.need && this.off(tc, n.items[0]) >= 0) {
+      if (!idle && n.d.hold === 'mash' && t >= n.t - 0.05 && t <= n.t1 && n.count < n.need && this.off(tc, n.items[0]) >= 0) {
         n.count++; used ||= n.items[0]; this.emit({ type: 'mash', it: n.items[0], n, t, touch: tc });
         if (n.count >= n.need) this.finish(n.items[0], 0, 0, tc);
       } else if (n.d.hold === 'press' && n.graceT >= 0 && !n.dead) { if (this.touchOnPath(tc, n, t)) { n.graceT = -1; n.touch = id; used ||= n.items[0]; } }
     }
     this.recheck(t);
+    if (idle) return used;
     if (!used) {
       const near = this.active.some((a) => this.off(tc, a) >= 0) || this.longs.some((n) => t >= n.t && this.touchOnPath(tc, n, t));
       this.emit({ type: 'ghost', touch: tc, t, bad: !near && this.ghost === 'break' });
@@ -222,7 +223,7 @@ export class Judge {
 
   choose(tc, t, trig, ang = null, hits2 = null) {
     const s = this.winScale();
-    let best = null, bc = Infinity;
+    let best = null, bc = Infinity; this.cost = Infinity;
     for (const it of this.active) {
       if (it.done || it.trig !== trig || it.arm) continue;
       const dt = t - it.t;
@@ -239,7 +240,7 @@ export class Judge {
       const c = this.pick === 'earliest' ? it.t + lat * 0.5 : (dt >= 0 ? dt : -dt + (this.pick === 'combo' ? EARLY_BIAS : 0)) + lat;
       if (c < bc) { bc = c; best = it; }
     }
-    return best;
+    this.cost = bc; return best;
   }
 
   /**
@@ -286,3 +287,30 @@ export class Judge {
     }
   }
 }
+
+/** 仕様が途中で変わる譜面用。区間ごとの判定をまとめ、1つの指が2つの区間のノーツを同時に取らないようにする。 */
+export class Judges {
+  constructor(rt, opts = {}) { this.rt = rt; this.auto = !!opts.auto; this.J = rt.segs.map((s, k) => new Judge(s, { ...opts, onEvent: (e) => { e.seg = k; opts.onEvent?.(e); } })); this.touches = this.J[0].touches; }
+  get now() { return Math.max(...this.J.map((j) => j.now)); }
+  get finished() { return this.J.every((j) => j.finished); }
+  restart(from) { for (const j of this.J) j.restart(from); }
+  advance(t) { for (const j of this.J) j.advance(t); }
+  updateHolds(t) { for (const j of this.J) j.updateHolds(t); }
+  main(t) { let k = 0; this.rt.segs.forEach((s, i) => { if (i && t >= s.t0 - 0.001) k = i; }); return k; }
+  /** hits は区間ごとの配列。 */
+  press(id, t, hits, y = 0, key = false) {
+    let k = -1, c = Infinity; if (!this.auto) this.J.forEach((j, i) => { j.advance(t); const tc = { id, hits: hits[i], y, key }; if (j.choose(tc, t, 'press') && j.cost < c) { c = j.cost; k = i; } if (key && j.spec.keyFlick && j.choose(tc, t, 'flick') && j.cost < c) { c = j.cost; k = i; } });
+    if (k < 0) k = this.main(t); let used = null; this.J.forEach((j, i) => { const u = j.press(id, t, hits[i], y, key, i !== k); if (i === k) used = u; }); return used;
+  }
+  move(id, t, hits, y = 0) { this.J.forEach((j, i) => j.move(id, t, hits[i], y)); }
+  flick(id, t, ang, g = -2, from = null) {
+    if (this.auto) return null; let k = -1, c = Infinity;
+    this.J.forEach((j, i) => { j.advance(t); if (j.active.some((q) => q.arm && q.arm.id === id && q.arm.g === g && !q.done)) { k = i; c = -1; } const tc = j.touches.get(id); if (tc && c >= 0 && !(g !== -2 && tc.gUsed === g) && j.choose(tc, t, 'flick', ang, from?.[i]) && j.cost < c) { c = j.cost; k = i; } });
+    if (k < 0) return null; const r = this.J[k].flick(id, t, ang, g, from?.[k]); if (r) for (const j of this.J) { const tc = j.touches.get(id); if (tc) tc.gUsed = g; } return r;
+  }
+  release(id, t, judge = true) {
+    let k = -1, c = Infinity; if (judge && !this.auto) this.J.forEach((j, i) => { j.advance(t); const tc = j.touches.get(id); if (tc && j.choose(tc, t, 'release') && j.cost < c) { c = j.cost; k = i; } });
+    this.J.forEach((j, i) => j.release(id, t, judge && i === k));
+  }
+}
+export const makeJudge = (rt, opts) => (rt.segs.length > 1 ? new Judges(rt, opts) : new Judge(rt, opts));

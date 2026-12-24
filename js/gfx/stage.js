@@ -18,7 +18,7 @@ const inv3 = (m) => {
 const FLOW = { down: [1, 0, 0, 1], up: [1, 0, 0, -1], left: [0, 1, -1, 0], right: [0, 1, 1, 0] }; // [Rx,Ry, Dx,Dy] D=手前方向
 
 export class Stage {
-  constructor(spec) { this.spec = spec; this.st = spec.stage; this.setLines(null); this.edges(); this.layout({ w: 800, h: 450 }); }
+  constructor(spec) { this.spec = spec; this.st = spec.stage; this.tr = null; this.mw = 1; this.setLines(null); this.edges(); this.layout({ w: 800, h: 450 }); }
   setLines(chartLines) { this.lineDefs = chartLines || this.st.lines; this.M = this.lineDefs.map(() => [1, 0, 0, 0, 1, 0, 0, 0, 1]); this.I = this.M.slice(); this.alpha = this.lineDefs.map((l) => l.alpha); this.sc = this.lineDefs.map((l) => l.scale); }
   edges() {
     const { lanes, weights } = this.st;
@@ -117,13 +117,14 @@ export class Stage {
   update(chan, t, shake = 0) {
     const R = this.R, g = (k, id = 0) => (chan ? chan.val(k, id, t) : undefined);
     this.k = Math.max(0, this.K0 * (g('cam.persp') ?? 1)); this.H = this.H0;
-    this.laneMul = Math.max(0.01, g('lane.width') ?? 1);
+    this.laneMul = Math.max(0.01, (g('lane.width') ?? 1) * this.mw);
     const cx = R.x + R.w / 2, cy = R.y + R.h / 2, z = Math.max(0.02, g('cam.zoom') ?? 1), ro = (g('cam.roll') ?? 0) * RAD, sw = clamp(g('cam.swing') ?? 0, -1.5, 1.5);
     let tx = (g('cam.x') ?? 0) * R.w, ty = (g('cam.y') ?? 0) * R.h;
     if (shake) { const a = shake * Math.min(R.w, R.h) * 0.02; tx += Math.sin(t * 91.7) * a; ty += Math.cos(t * 73.3) * a; }
     const c = Math.cos(ro) * z, s = Math.sin(ro) * z;
     let cam = [c, -s, cx + tx - c * cx + s * cy, s, c, cy + ty - s * cx - c * cy, 0, 0, 1];
     if (sw) cam = mul3([1, 0, 0, 0, 1, 0, sw / R.w, 0, 1 - (sw * cx) / R.w], cam);
+    if (this.tr) cam = mul3(this.tr, cam);
     this.cam = cam; this.zoom = z;
     const f = this.st.kind === 'plane' ? FLOW[this.st.flow] || FLOW.down : FLOW.down;
     for (let i = 0; i < this.lineDefs.length; i++) {

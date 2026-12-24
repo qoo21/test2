@@ -2,29 +2,41 @@
 import { clamp } from '../core/util.js';
 import { audio, perf } from '../audio/engine.js';
 import { autoKeys } from '../spec/model.js';
-import { Judge } from './judge.js';
+import { makeJudge } from './judge.js';
 import { Score } from './score.js';
 import { scanY } from './compile.js';
 import { Input } from './input.js';
+import { mainSeg, pose } from './segs.js';
+import { Stage } from '../gfx/stage.js';
 
 export class PlaySession {
   /**
-   * @param o {rt, stage, renderer, source, touchEl, opts, auto, replay, from, to, loop, preview}
+   * @param o {rt, renderer, source, touchEl, opts, per, auto, replay, from, to, loop, preview}
+   *   per(仕様) は、その仕様での {speed, keys} を返す(途中で仕様が変わる譜面用)
    * @param cb {onEnd(result), onState(state, info), onFail()}
    */
   constructor(o, cb = {}) {
     Object.assign(this, o); this.cb = cb; this.opts = o.opts || {}; this.spec = o.rt.spec; this.off = o.rt.chart.offset; this.state = 'idle'; this.last = perf(); this.rate = 1; this.blend = 0; this.blendX = 0;
     this.score = new Score(this.rt); this.rec = []; this.recording = !o.auto && !o.replay && !o.preview;
-    this.judge = new Judge(this.rt, { auto: !!o.auto, areaAdd: this.opts.areaAdd || 0, onEvent: (e) => this.onJudge(e) });
-    this.travel = this.spec.speed.base / clamp(this.opts.speed || this.spec.speed.def, 0.3, 60);
-    this.jOff = (this.opts.judgeOffset || 0) / 1000; this.vOff = (this.opts.visualOffset || 0) / 1000; this.sOff = o.source.latencyKind === 'youtube' ? (this.opts.youtubeOffset || 0) / 1000 : (this.opts.audioOffset || 0) / 1000;
-    const keys = this.opts.keys?.length ? this.opts.keys : this.spec.keys.length ? this.spec.keys : autoKeys(this.spec.stage.lanes);
-    this.keyMap = new Map(); keys.forEach((k, i) => (Array.isArray(k) ? k : [k]).forEach((c) => { if (c) (this.keyMap.get(c) || this.keyMap.set(c, []).get(c)).push(i); }));
-    this.input = o.touchEl && !o.auto && !o.replay ? new Input(o.touchEl, (e) => this.onInput(e), { sens: this.opts.flickSens || 1, isKey: (c) => this.keyMap.has(c), midi: this.opts.midi }) : null;
+    this.judge = makeJudge(this.rt, { auto: !!o.auto, areaAdd: this.opts.areaAdd || 0, onEvent: (e) => this.onJudge(e) });
+    // 区間ごとの舞台・キー・流れる速さ。仕様が変わらない譜面では1つだけ
+    this.segs = this.rt.segs.map((rt, i) => {
+      const spec = rt.spec, own = i === 0 ? this.opts.keys : this.per?.(spec)?.keys, keys = own?.length ? own : spec.keys.length ? spec.keys : autoKeys(spec.stage.lanes), map = new Map(), stage = new Stage(spec);
+      keys.forEach((k, j) => (Array.isArray(k) ? k : [k]).forEach((c) => { if (c) (map.get(c) || map.set(c, []).get(c)).push(j); })); stage.setLines(rt.lines); return { rt, stage, keyMap: map, judge: this.judge.J ? this.judge.J[i] : this.judge, a: 1 };
+    });
+    this.one = this.segs.length === 1; this.scanSeg = this.segs.find((q) => q.rt.spec.stage.kind === 'scan') || null; this.setOpts(this.opts);
+    this.input = o.touchEl && !o.auto && !o.replay ? new Input(o.touchEl, (e) => this.onInput(e), { sens: this.opts.flickSens || 1, isKey: (c) => this.segs.some((q) => q.keyMap.has(c)), midi: this.opts.midi }) : null;
     this.sePtr = 0; this.seList = this.rt.items.filter((i) => i.trig !== 'avoid'); this.ri = 0; this.rtouch = new Map();
     this.un = [o.source.on('state', (s, i) => this.onSource(s, i))]; this.ended = false; this.frames = [];
   }
   get startSec() { return this.from ?? this.songStart ?? 0; }
+  /** 速さ・補正など、プレイ中に変えられる設定を入れ直す。 */
+  setOpts(o) {
+    this.opts = o; this.segs.forEach((q, i) => { const sp = q.rt.spec, v = i === 0 || sp === this.spec ? o.speed : this.per?.(sp)?.speed; q.travel = sp.speed.base / clamp(v || sp.speed.def, 0.3, 60); });
+    this.jOff = (o.judgeOffset || 0) / 1000; this.vOff = (o.visualOffset || 0) / 1000; this.sOff = (this.source.latencyKind === 'youtube' ? o.youtubeOffset || 0 : o.audioOffset || 0) / 1000;
+  }
+  /** 画面の大きさに合わせて、すべての舞台を並べ直す。 */
+  layout(view, user) { for (const q of this.segs) q.stage.layout(view, user); this.input?.refresh(); }
 
   // ---- 時刻 ----
   /** 手元の時計 x のときの譜面の時刻(秒)。 */
@@ -74,31 +86,33 @@ export class PlaySession {
   dispose() { this.dead = true; this.un.forEach((f) => f()); this.input?.dispose(); audio.stopScheduled(); }
 
   // ---- 入力 → 判定 ----
-  hitsFor(e) { if (e.code) { const ls = this.keyMap.get(e.code) || [], o = [], wide = this.spec.keyArea ?? (this.spec.stage.lanes >= 12 ? 0.9 : 0); for (const l of ls) for (let i = 0; i < this.rt.lines.length; i++) o.push({ line: i, u0: l + 0.1 - wide, u1: l + 0.9 + wide, d: 0 }); return o; } return this.stage.hits(e.x, e.y); }
+  hitsOf(e, q) { if (e.code) { const ls = q.keyMap.get(e.code) || [], o = [], sp = q.rt.spec, wide = sp.keyArea ?? (sp.stage.lanes >= 12 ? 0.9 : 0); for (const l of ls) for (let i = 0; i < q.rt.lines.length; i++) o.push({ line: i, u0: l + 0.1 - wide, u1: l + 0.9 + wide, d: 0 }); return o; } return q.stage.hits(e.x, e.y); }
+  /** 指の位置を、舞台の上の位置に直す。区間が2つ以上なら、区間ごとの配列になる。 */
+  hitsFor(e) { return this.one ? this.hitsOf(e, this.segs[0]) : this.segs.map((q) => this.hitsOf(e, q)); }
   onInput(e) {
     if (this.state !== 'playing' || this.ended) { if (e.type === 'up' || e.type === 'cancel') this.judge.release(e.id, this.judge.now, false); return; }
-    const t = this.timeAt(e.t) - this.jOff * this.rate, y = this.spec.stage.kind === 'scan' && !e.code ? this.stage.scanPos(e.y) : 0;
+    const t = this.timeAt(e.t) - this.jOff * this.rate, y = this.scanSeg && !e.code ? this.scanSeg.stage.scanPos(e.y) : 0;
     this.feed(e.type, e.id, t, e.type === 'up' || e.type === 'cancel' ? null : this.hitsFor(e), y, e.ang, e.g, e.type === 'flick' ? this.hitsFor({ x: e.fx, y: e.fy }) : null, !!e.code);
   }
   feed(type, id, t, hits, y, ang, g, from, key) {
-    if (this.recording && this.rec.length < 60000) this.rec.push([Math.round(t * 1e4) / 1e4, type, id, hits && hits.map((h) => [h.line, r3(h.u0), r3(h.u1)]), r3(y || 0), ang == null ? null : Math.round(ang), g ?? null, from && from.map((h) => [h.line, r3(h.u0), r3(h.u1)]), key ? 1 : 0]);
+    if (this.recording && this.rec.length < 60000) this.rec.push([Math.round(t * 1e4) / 1e4, type, id, pack(hits, this.one), r3(y || 0), ang == null ? null : Math.round(ang), g ?? null, pack(from, this.one), key ? 1 : 0]);
     if (type === 'down') { const used = this.judge.press(id, t, hits, y, key); if (!used && this.opts.seMode === 'tap' && this.opts.seEmpty) audio.play('tap2', 0, 0.35); } else if (type === 'move') this.judge.move(id, t, hits, y); else if (type === 'flick') { this.judge.move(id, t, hits, y); this.judge.flick(id, t, ang, g, from); } else this.judge.release(id, t, type === 'up');
   }
   onJudge(e) {
     if (e.type === 'judge') {
-      const dead = this.score.apply(e), show = !(e.kind === 'mine' && !e.miss), d = e.n.d, R = this.renderer;
+      const dead = this.score.apply(e), show = !(e.kind === 'mine' && !e.miss), R = this.renderer, q = this.segs[e.seg || 0], hud = q.rt.spec.hud; if (!this.one) R.use(q);
       if (show) {
-        const at = this.spec.hud.judgeAt === 'note' ? R.where(e.n.line, e.it.x + e.it.w / 2, e.it.sy) : null;
-        if (!e.miss) R.hit(e.n, e.it, e.tier, e.t);
-        if (!e.it.bin || e.miss) R.judgeText(e.tier, e.dt, this.spec.hud.fastSlow && this.opts.fastSlow !== false && e.tier > 0 && !e.it.bin && e.it.trig !== 'touch', at && [at[0], at[1] - this.stage.noteH * 0.75]);
+        const at = hud.judgeAt === 'note' ? R.where(e.n.line, e.it.x + e.it.w / 2, e.it.sy) : null;
+        if (!e.miss) R.hit(e.n, e.it, e.tier, e.t, this.one ? null : q);
+        if (!e.it.bin || e.miss) R.judgeText(e.tier, e.dt, hud.fastSlow && this.opts.fastSlow !== false && e.tier > 0 && !e.it.bin && e.it.trig !== 'touch', at && [at[0], at[1] - q.stage.noteH * 0.75]);
         if (e.miss && e.kind === 'mine') audio.play('miss', 0, 0.8);
         if (!e.miss && this.opts.haptics && navigator.vibrate && !this.judge.auto && !e.it.bin) { try { navigator.vibrate(e.tier === 0 ? 8 : 5); } catch { /* 未対応 */ } }
       }
       if (!e.miss && this.opts.seMode === 'tap' && !this.judge.auto) this.playSe(e.it, 0);
       if (dead && this.spec.life.dead === 'stop' && !this.opts.noFail && !this.preview) this.fail();
-    } else if (e.type === 'mash') { const it = e.it; this.renderer.hit(e.n, { ...it, kind: 'relay', bin: true }, 0, e.t); audio.play(e.n.d.se, 0, 0.8); } else if (e.type === 'ghost' && e.bad) this.score.ghostBreak();
+    } else if (e.type === 'mash') { const it = e.it; this.renderer.hit(e.n, { ...it, kind: 'relay', bin: true }, 0, e.t, this.one ? null : this.segs[e.seg || 0]); audio.play(e.n.d.se, 0, 0.8); } else if (e.type === 'ghost' && e.bad) this.score.ghostBreak();
   }
-  seOf(it) { const d = it.n.d; return it.kind === 'tick' || it.kind === 'relay' ? d.seTick : it.kind === 'tail' ? (d.tail === 'flick' && d.seTail === 'release' ? 'flick' : d.seTail) : d.se; }
+  seOf(it) { const d = it.n.d; if (it.d && it.d !== d) return it.d.trig === 'touch' && it.kind === 'tail' ? it.d.seTail || it.d.se : it.d.se; return it.kind === 'tick' || it.kind === 'relay' ? d.seTick : it.kind === 'tail' ? (d.tail === 'flick' && d.seTail === 'release' ? 'flick' : d.seTail) : d.se; }
   playSe(it, when) { audio.play(this.seOf(it), when, it.kind === 'tick' || it.kind === 'relay' ? 0.45 : it.kind === 'tail' ? 0.7 : 1); }
   /** 譜面どおりに効果音を先に予約する(端末の遅延の影響を受けない)。 */
   schedule(t) {
@@ -131,13 +145,16 @@ export class PlaySession {
     return t;
   }
   feedReplay(t) {
-    const R = this.replay; while (this.ri < R.length && R[this.ri][0] <= t) { const [a, type, id, h, y, ang, g, f, key] = R[this.ri++], M = (q) => q && q.map(([line, u0, u1]) => ({ line, u0, u1, d: 0 })); if (type === 'down') this.judge.press(id, a, M(h), y, !!key); else if (type === 'move') this.judge.move(id, a, M(h), y); else if (type === 'flick') { this.judge.move(id, a, M(h), y); this.judge.flick(id, a, ang, g, M(f)); } else this.judge.release(id, a, type === 'up'); }
+    const R = this.replay; while (this.ri < R.length && R[this.ri][0] <= t) { const [a, type, id, h, y, ang, g, f, key] = R[this.ri++], M = (q) => unpack(q, this.one); if (type === 'down') this.judge.press(id, a, M(h), y, !!key); else if (type === 'move') this.judge.move(id, a, M(h), y); else if (type === 'flick') { this.judge.move(id, a, M(h), y); this.judge.flick(id, a, ang, g, M(f)); } else this.judge.release(id, a, type === 'up'); }
   }
   draw(t, dt) {
-    const R = this.renderer, endMsg = this.finishAt && !this.preview && this.score.fullCombo;
-    const s = { stage: this.stage, rt: this.rt, judge: this.judge, score: this.score, t, travel: this.travel, dt, opts: this.opts, touches: this.judge.auto ? null : this.judge.touches, hud: this.hud, jacket: this.jacket, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), scanY: this.spec.stage.kind === 'scan' ? scanY(this.rt.timing, this.spec, t) : 0, label: this.judge.auto && !this.preview ? 'AUTO' : this.replay ? 'REPLAY' : null };
+    const R = this.renderer, endMsg = this.finishAt && !this.preview && this.score.fullCombo, main = this.segs[mainSeg(this.rt, t)], segs = pose(this.rt, this.segs, t); this.stage = main.stage;
+    if (this.scanSeg) for (const q of segs) q.scanY = q.rt.spec.stage.kind === 'scan' ? scanY(this.rt.timing, q.rt.spec, t) : 0;
+    const s = { segs, main, all: this.rt, score: this.score, t, dt, opts: this.opts, hud: this.hud, jacket: this.jacket, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), label: this.judge.auto && !this.preview ? 'AUTO' : this.replay ? 'REPLAY' : null };
     if (endMsg) s.banner = this.score.allTop ? 'ALL ' + this.spec.judge.tiers[0].name : 'FULL COMBO';
     R.prepare(s); R.game(s);
   }
 }
+const one = (h) => h.map((q) => [q.line, r3(q.u0), r3(q.u1)]), un = (h) => h.map(([line, u0, u1]) => ({ line, u0, u1, d: 0 }));
+const pack = (h, single) => h && (single ? one(h) : h.map(one)), unpack = (h, single) => h && (single ? un(h) : h.map(un));
 const r3 = (v) => Math.round(v * 1000) / 1000;

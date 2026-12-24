@@ -6,7 +6,7 @@ import { jacketUrl } from '../gfx/jacket.js';
 import { nowSong, skin } from './skins.js';
 import { ENV, get } from './store.js';
 
-export const G = { r: null, err: null, client: null, el: null, last: 0, beat: null, beatN: null, scale: 1, q: 1 };
+export const G = { scene: null, r: null, err: null, client: null, el: null, last: 0, beat: null, beatN: null, scale: 1, q: 1 };
 let size = [0, 0, 0], slow = 0, fast = 0, n = 0;
 
 export function initGfx(cv) {
@@ -39,7 +39,7 @@ function loop() {
   if (G.cover) return; // 画面全体が不透明なパネルのときは描かない
   G.skip = !G.skip; if (ENV.coarse && G.skip) { G.acc = dt; return; }
   audio.tick(); const k = skin(), n = G.beatN ? G.beatN() : x * 1.1, mo = get().settings.motion, song = nowSong(), home = get().route.name === 'home';
-  G.r.menu({ dt: (dt + (ENV.coarse ? G.acc || 0 : 0)) * (mo ? 1 : 0.15), style: k.bg, colors: k.cols, vp: [innerWidth * k.vp[0], innerHeight * (home && innerHeight > innerWidth ? k.vp[1] * 1.55 : k.vp[1])], img: song ? jacketUrl(song, 256) : null, bar: mo ? n : 0, beat: mo ? (G.beat ? G.beat() : 0) : 0, energy: 0.5, bright: k.bright * (home ? 1 : 0.8), vig: 0.45, plain: hexRgb(k.theme) });
+  const o = { dt: (dt + (ENV.coarse ? G.acc || 0 : 0)) * (mo ? 1 : 0.15), style: k.bg, colors: k.cols, vp: [innerWidth * k.vp[0], innerHeight * (home && innerHeight > innerWidth ? k.vp[1] * 1.55 : k.vp[1])], img: song ? jacketUrl(song, 256) : null, bar: mo ? n : 0, beat: mo ? (G.beat ? G.beat() : 0) : 0, energy: 0.5, bright: k.bright * (home ? 1 : 0.8), vig: 0.45, plain: hexRgb(k.theme) }; G.r.menu(G.scene ? G.scene(o) : o); // G.scene: ホームのデザインが、背景を自分で決めるとき
 }
 /** 端末の安全領域(ノッチ・ホームバー)を px で得る。 */
 export function safeArea() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.append(d); const c = getComputedStyle(d), r = { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 }; d.remove(); return r; }

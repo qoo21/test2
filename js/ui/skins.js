@@ -3,6 +3,7 @@ import { hexRgb } from '../core/util.js';
 import { PAPER } from '../editor/timeline.js';
 import { jacketColors } from '../gfx/jacket.js';
 import { get, songById } from './store.js';
+import { editLook } from './paint.js';
 
 const F = { jp: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif' };
 export const SKINS = {
@@ -16,9 +17,9 @@ export const skin = () => SKINS[skinId()];
 /** 画面全体に今のデザインを効かせる。「ジャケット」は、選んでいる曲の色を使う。 */
 export function applySkin() {
   const id = skinId(), s = SKINS[id], e = document.documentElement, st = e.style; if (e.dataset.skin !== id) e.dataset.skin = id; document.querySelector('meta[name=theme-color]')?.setAttribute('content', s.theme);
-  Object.assign(PAPER, s.paper, { font: s.ui });
+  const ed = editLook(); Object.assign(PAPER, s.paper, { font: s.ui, img: null }, ed.paper, { img: ed.img }); PAPER.rev = (PAPER.rev || 0) + 1;
   if (id !== 'jacket') { for (const k of ['--acc', '--a2', '--a3']) st.removeProperty(k); return; }
-  const song = nowSong(); if (!song) return; const put = (c) => { if (skinId() !== 'jacket') return; st.setProperty('--acc', c[0]); st.setProperty('--a2', c[1]); st.setProperty('--a3', c[2]); s.cols = c; PAPER.acc = c[0]; }, c = jacketColors(song, put); if (c) put(c);
+  const song = nowSong(); if (!song) return; const put = (c) => { if (skinId() !== 'jacket') return; st.setProperty('--acc', c[0]); st.setProperty('--a2', c[1]); st.setProperty('--a3', c[2]); s.cols = c; if (!editLook().paper.acc) PAPER.acc = c[0]; }, c = jacketColors(song, put); if (c) put(c);
 }
 /** いま選んでいる曲。無ければ最後に遊んだ曲、それも無ければ先頭の曲。 */
 export function nowSong() { const g = get(); return songById(g.sel?.song) || songById(g.settings.last?.song) || g.songs[0]; }

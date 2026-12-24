@@ -1,5 +1,5 @@
 // 書き出し・読み込み・共有コード。音声ファイルの中身は含めない(権利と容量のため)。
-import { normSong, normSpec, packSong } from '../spec/model.js';
+import { normSong, normSpec, packSong, specIds } from '../spec/model.js';
 import { presetById } from '../spec/presets.js';
 
 const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -13,7 +13,7 @@ async function pipe(u, T, max = 4e7) {
 
 /** 曲と、使っている仕様をひとまとめにする。 */
 export function packBundle(songs, specs) {
-  const need = new Map(); for (const s of songs) for (const c of s.charts) { const sp = specs.find((x) => x.id === c.specId); if (sp && !sp.builtin) need.set(sp.id, sp); }
+  const need = new Map(); for (const s of songs) for (const c of s.charts) for (const id of specIds(c)) { const sp = specs.find((x) => x.id === id); if (sp && !sp.builtin) need.set(sp.id, sp); }
   return { format: 'otograph.pack', v: 1, songs: songs.map((s) => { const { fav, builtin, ...p } = packSong(s); return p; }), specs: [...need.values()] };
 }
 export const packSpecs = (specs) => ({ format: 'otograph.pack', v: 1, songs: [], specs: specs.map(({ builtin, ...s }) => s) });
@@ -37,7 +37,7 @@ export function readBundle(o) {
   let songs = [], specs = [];
   if (o.format === 'otograph.pack') { songs = Array.isArray(o.songs) ? o.songs : []; specs = Array.isArray(o.specs) ? o.specs : []; } else if (o.format === 'otograph.song') songs = [o]; else if (o.format === 'otograph.spec') specs = [o]; else throw new Error('OTOGRAPH のデータではありません。');
   specs = specs.slice(0, 100).map((s) => normSpec({ ...s, builtin: undefined })); songs = songs.slice(0, 500).map((s) => ({ ...normSong({ ...s, builtin: false }), fav: false }));
-  const known = new Set(specs.map((s) => s.id)), missing = new Set(); for (const s of songs) for (const c of s.charts) if (!known.has(c.specId) && !presetById(c.specId)) missing.add(c.specId);
+  const known = new Set(specs.map((s) => s.id)), missing = new Set(); for (const s of songs) for (const c of s.charts) for (const id of specIds(c)) if (!known.has(id) && !presetById(id)) missing.add(id);
   return { songs, specs, missing: [...missing] };
 }
 export async function hashFile(buf) { try { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); return [...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(''); } catch { const u = new Uint8Array(buf); let h = 2166136261; for (let i = 0; i < u.length; i += 97) { h ^= u[i]; h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(16) + u.length.toString(16); } }

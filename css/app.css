@@ -80,7 +80,8 @@ a{color:var(--a2);text-underline-offset:3px}
 .sheet{position:absolute;z-index:20;background:var(--p1);display:flex;flex-direction:column;border:0 solid var(--acc)}
 .sheet header{display:flex;align-items:center;padding:4px 8px 4px 18px;flex:none}.sheet h3{flex:1;font:var(--hd);font-size:18px}
 .sheet .sbody{overflow-y:auto;padding:0 18px calc(18px + var(--sb));overscroll-behavior:contain;touch-action:pan-y}
-.port .sheet{left:0;right:0;bottom:0;max-height:78%;border-top-width:3px;animation:up .16s ease-out}
+/* 完全に不透明にすると、Chrome が後ろのWebGLの絵まで消してしまう大きさがあるので、ごくわずかに透かす */
+.port .sheet{left:0;right:0;bottom:0;max-height:78%;border-top-width:3px;animation:up .16s ease-out;background:color-mix(in srgb,var(--p1) 99.4%,#0000)}
 .land .sheet,.wide .sheet{top:0;bottom:0;right:0;width:min(460px,72%);padding-right:var(--sr);border-left-width:3px;animation:in .16s ease-out}
 .veil2{position:absolute;inset:0;z-index:19;background:#0008}
 @keyframes up{from{transform:translateY(40px);opacity:0}}@keyframes in{from{transform:translateX(50px);opacity:0}}
@@ -93,6 +94,10 @@ a{color:var(--a2);text-underline-offset:3px}
 .toasts{position:fixed;z-index:70;left:50%;top:calc(12px + var(--st));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:min(560px,92vw)}
 .toast{background:var(--fg);color:var(--bg);font-weight:var(--wb);font-size:15px;padding:10px 18px;border-radius:var(--rad);animation:pop .16s ease-out;overflow-wrap:anywhere}.toast.ok{background:var(--ok);color:#00170b}.toast.err{background:var(--bad);color:#fff}
 @keyframes pop{from{transform:translateY(-10px) scale(.97);opacity:0}}
+.toasts.low{top:auto;bottom:calc(84px + var(--sb))}
+/* YouTube のプレイヤーには何も重ねない。上に画面が出る間は、止めてから隠す */
+body:has(.veil) :is(.yt,.eyt),.eyt.off{visibility:hidden}
+.pol h3{font:var(--hd);font-size:17px;margin:20px 0 4px}.pol a{font-weight:700}
 
 /* プレイ */
 .play{position:absolute;inset:0;color:#fff}
@@ -133,3 +138,10 @@ kbd{display:inline-block;min-width:26px;padding:1px 7px;border:1px solid var(--l
 claude-share{--claude-color:var(--fg);--claude-background:transparent;--claude-height:44px;--claude-font-family:var(--ui)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
 .cards.big{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:16px}.cards.big button{font:var(--hd);font-size:19px}.cards.big small{font:500 13px/1.4 var(--ui);font-style:normal;margin-top:2px}
+/* 色と背景 */
+.ptabs{display:flex;gap:4px;margin-bottom:8px}.ptabs button{flex:1;max-width:220px;min-height:44px;font-weight:var(--wb);background:var(--p2);border-radius:var(--rad)}.ptabs button.on{background:var(--acc);color:var(--on)}
+.pview{position:sticky;top:-6px;z-index:5;background:var(--bg);padding:6px 0 10px}.pbody>.in:has(.pgrid){max-width:1240px}.wide .pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px 28px;align-items:start}.wide .pgrid .pview{top:2px}.wide .pgrid h2:first-child{margin-top:4px}.wide .pgrid :is(.ppv,.epvw){height:clamp(240px,46vh,480px)}.ppv,.epvw{height:clamp(190px,38vh,360px);background:#000;overflow:hidden;position:relative}
+.epvw{display:grid;grid-template-columns:minmax(74px,18%) 1fr minmax(74px,20%);color:var(--fg);font-size:14px}.epvw aside{background:var(--p1);padding:8px;display:grid;gap:5px;align-content:start}.epvw aside b{background:var(--p2);padding:7px 9px;border-radius:var(--rad);font-size:13px;white-space:nowrap;overflow:hidden}.epvw aside b.on{background:var(--acc);color:var(--on)}.epvw aside p{margin:2px 0;font-size:13px}.epvw .edc{position:relative;height:100%;isolation:isolate}.epvw canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.psets{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;margin:6px 0 10px}.psets button{display:grid;gap:6px;padding:7px;background:var(--p2);border-radius:var(--rad);font-weight:var(--wb);font-size:14px;text-align:left;width:100%}.psets button.on{box-shadow:0 0 0 3px var(--acc)}.psets .own{position:relative}.psets .x{position:absolute;right:4px;bottom:4px;width:32px;height:32px;padding:0;place-items:center;background:none}.psw{display:flex;height:34px;border-radius:calc(var(--rad)*.6);overflow:hidden;box-shadow:inset 0 0 0 1px #fff2}.psw i{flex:1}.psw i:first-child{flex:2}
+.paint h3{font:var(--hd);font-size:18px;margin:18px 0 6px}.pcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px}.pc{display:flex;background:var(--p2);border-radius:var(--rad);min-height:48px;position:relative}.pc label{flex:1;display:flex;align-items:center;gap:10px;padding:5px 8px 5px 6px;cursor:pointer;position:relative;font-size:14px;line-height:1.25;font-weight:var(--wb)}.pc i{width:44px;height:36px;border-radius:calc(var(--rad)*.7);flex:none;box-shadow:inset 0 0 0 1px #fff5}.pc:not(.on) i{opacity:.75;box-shadow:inset 0 0 0 1px #fff2}.pc:not(.on) span{color:var(--mute);font-weight:500}.pc input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.pc button{width:40px;flex:none;display:grid;place-items:center}.pc:focus-within{outline:2px solid var(--acc)}
+.pbg{display:flex;gap:14px;align-items:center;margin:6px 0}.pbg>i{width:132px;height:80px;flex:none;border-radius:var(--rad);background:var(--p2) center/cover}.pbg b{font-size:15px;overflow-wrap:anywhere}.paint.sm .pcs{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.paint.sm .psets{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}

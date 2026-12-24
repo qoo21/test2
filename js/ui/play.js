@@ -1,11 +1,10 @@
 // プレイ画面。
 import { clamp, inkOn, mmss } from '../core/util.js';
-import { compileChart } from '../game/compile.js';
+import { chartParts, compileChart, partAt } from '../game/compile.js';
 import { PlaySession } from '../game/session.js';
 import { keyName } from '../game/input.js';
-import { autoKeys, howTo } from '../spec/model.js';
+import { autoKeys, howTo, specIds } from '../spec/model.js';
 import { NoteIcon } from '../editor/editor.js';
-import { Stage } from '../gfx/stage.js';
 import { hudFont } from '../gfx/renderer.js';
 import { jacketUrl } from '../gfx/jacket.js';
 import { audio } from '../audio/engine.js';
@@ -14,6 +13,7 @@ import { db } from '../core/storage.js';
 import { ENV, back, get, replace, saveScore, setting, songById, specById, speedOf, toast, useApp } from './store.js';
 import { Btn, Icon, Row, Slider, click, html, useEffect, useRef, useState, useWin } from './kit.js';
 import { G, clearClient, safeArea, setClient } from './gfx.js';
+import { userLook } from './paint.js';
 import { PlayOptions } from './select.js';
 import { consentYT, makeSource, stopPreview } from './music.js';
 import { attachAudio } from './library.js';
@@ -23,7 +23,9 @@ export function ytRect(w, h, sf, pos) {
   if (h > w * 1.05) { const ww = Math.min(w, Math.max(200, h * 0.34) * (16 / 9)), hh = Math.max(200, (ww * 9) / 16); return { x: (w - ww) / 2, y: sf.t, w: ww, h: hh }; }
   const hh = clamp(h * 0.36, 200, 330), ww = clamp((hh * 16) / 9, 200, Math.max(200, w * 0.3)), x = pos === 'right' ? w - sf.r - ww : sf.l; return { x, y: sf.t, w: ww, h: Math.min(hh, Math.max(200, (ww * 9) / 16)) };
 }
-export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], ...extra });
+export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], ...userLook(s), ...extra });
+/** 途中で変わる仕様の、速さとキー。 */
+export const perSpec = (spec) => ({ speed: speedOf(spec), keys: get().settings.keys[spec.id] });
 let wake = null;
 export async function keepAwake(on) { if (ENV.artifact) return; try { if (on) wake = await navigator.wakeLock?.request('screen'); else { await wake?.release(); wake = null; } } catch { /* 未対応 */ } }
 /** 全画面にするのは、PCで設定を入れたときだけ。スマホ・タブレットでは、端末の全画面の警告が出るので使わない。 */
@@ -36,7 +38,8 @@ export function PlayScreen({ route }) {
   const touch = useRef(null), host = useRef(null), S = useRef(null), R = useRef({}), { w, h } = useWin(), sf = R.current.sf || (R.current.sf = safeArea()), st = useApp((s) => s.settings), rect = yt ? ytRect(w, h, sf, st.ytPos) : null;
   R.current.rect = rect; const hold = useRef(null), [ring, setRing] = useState(0);
   // この仕様で初めて出会うノーツ(遊ぶ前に取り方を見せる)
-  const [fresh] = useState(() => { if (!chart || !get().settings.intro || route.auto || route.test || route.replay || route.practice) return []; const seen = get().settings.seenHelp[spec.id] || [], used = new Set(chart.notes.map((n) => n.k)); return spec.notes.filter((n) => used.has(n.id) && n.trig !== 'none' && !seen.includes(n.id)); });
+  const [fresh] = useState(() => { if (!chart || !get().settings.intro || route.auto || route.test || route.replay || route.practice) return []; const out = [], P = chartParts(chart, spec, specById); for (const p of new Map(P.map((q) => [q.spec.id, q])).values()) { const seen = get().settings.seenHelp[p.spec.id] || [], used = new Set(); for (const n of chart.notes) if (P[partAt(P, n.t)].spec === p.spec) for (const k of [n.k, n.h, n.z]) if (k) used.add(k); for (const n of p.spec.notes) if (used.has(n.id) && n.trig !== 'none' && !seen.includes(n.id) && !out.some((q) => q.n.name === n.name && q.n.trig === n.trig && q.n.long === n.long)) out.push({ n, spec: p.spec }); } return out; });
+  const specs = chart ? specIds(chart).map(specById) : [spec];
 
   useEffect(() => {
     let dead = false; G.cover = false; stopPreview(); keepAwake(true); if (!yt || h > w) goFull(); R.current.sf = safeArea();
@@ -45,8 +48,8 @@ export function PlayScreen({ route }) {
       if (yt && !(await consentYT())) { back(); return; }
       let src;
       try {
-        await audio.unlock(); src = await makeSource(song.audio, { host: host.current }); await audio.loadCustom(spec.sounds);
-        await Promise.all([document.fonts?.load(hudFont(spec).replace('%px', '40px'), '0123456789COMBOJUSTPERFECT'), document.fonts?.load(hudFont(spec).replace('%px', '40px'), spec.judge.tiers.map((t) => t.name).join(''))].map((p) => p?.catch?.(() => {})));
+        await audio.unlock(); src = await makeSource(song.audio, { host: host.current }); await audio.loadCustom(specs.flatMap((s) => s.sounds)); // 途中で変わる仕様の音も、先に読んでおく
+        await Promise.all(specs.flatMap((s) => [document.fonts?.load(hudFont(s).replace('%px', '40px'), '0123456789COMBOJUSTPERFECT'), document.fonts?.load(hudFont(s).replace('%px', '40px'), s.judge.tiers.map((t) => t.name).join(''))]).map((p) => p?.catch?.(() => {})));
         if (dead) { src.dispose(); return; }
         if (yt) { src.on('state', (s, i) => { if (s === 'error') { setMsg(i); setPhase('error'); } }); src.on('needtap', () => setNeedTap(true)); await src.prepare(route.from ?? song.audio.start ?? 0); if (dead) return src.dispose(); }
       } catch (e) { if (!dead) { setMsg((m) => m || (e.message === 'nofile' ? 'nofile' : e.message === 'blocked' || e.message === 'file' ? src?.info || '曲を読み込めませんでした。' : e.message)); setPhase('error'); } return; }
@@ -61,19 +64,19 @@ export function PlayScreen({ route }) {
   function build() {
     if (S.current) { clearClient(S.current.client); S.current.dispose(); }
     const o = playOpts(get().settings, spec), rp = R.current.replay, seed = rp?.opts?.seed ?? Math.floor(Math.random() * 1e6), mods = rp ? { mirror: rp.opts?.mirror, random: rp.opts?.random, seed } : { mirror: o.mirror, random: o.random, seed };
-    const rt = compileChart(chart, spec, mods), stage = new Stage(spec); if (chart.lines) stage.setLines(chart.lines);
-    G.r.setSpec(spec, true); G.r.resize(innerWidth, innerHeight, G.r.dpr); G.r.prewarm(rt.chan.texts); stopAnim();
-    const start = route.from ?? song.audio.start ?? 0, se = new PlaySession({ rt, stage, renderer: G.r, source: R.current.src, touchEl: touch.current, opts: o, auto: !!route.auto, replay: rp?.rec || null, from: start, to: song.audio.end ?? null }, {
+    const rt = compileChart(chart, spec, { ...mods, specOf: specById });
+    G.r.setUser(o.colors); for (const q of rt.segs) { G.r.setSpec(q.spec, true); G.r.prewarm(q.chan.texts); } G.r.setSpec(spec); G.r.resize(innerWidth, innerHeight, G.r.dpr); stopAnim();
+    const start = route.from ?? song.audio.start ?? 0, se = new PlaySession({ rt, per: perSpec, renderer: G.r, source: R.current.src, touchEl: touch.current, opts: o, auto: !!route.auto, replay: rp?.rec || null, from: start, to: song.audio.end ?? null }, {
       onState: (s) => { if (s === 'playing') { setNeedTap(false); setPhase('play'); } else if (s === 'waiting') setPhase('wait'); else if (s === 'paused') { setPhase('pause'); setOpt(false); } },
       onFail: (r) => { R.current.res = r; setPhase('fail'); }, onEnd: (r) => finish(r, mods),
     });
-    se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg); G.r.bg.image(se.jacket); se.recording = !route.auto && !route.test && !route.practice && !rp;
-    const lay = () => { stage.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: o.laneWidth, judge: o.judgeLine, tilt: o.tilt }); se.input?.refresh(); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
+    se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg); G.r.bg.image(se.jacket); if (o.bgUser) G.r.bg.image(o.bgUser.src); se.recording = !route.auto && !route.test && !route.practice && !rp;
+    const lay = () => { se.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: se.opts.laneWidth, judge: se.opts.judgeLine, tilt: se.opts.tilt }); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
     se.client = { frame: () => se.frame(), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
     return se;
   }
   const stopAnim = () => { G.r.reset(); };
-  const learned = () => { const h = get().settings.seenHelp; setting({ seenHelp: { ...h, [spec.id]: [...new Set([...(h[spec.id] || []), ...fresh.map((n) => n.id)])] } }); begin(); };
+  const learned = () => { const h = { ...get().settings.seenHelp }; for (const { n, spec: s } of fresh) h[s.id] = [...new Set([...(h[s.id] || []), n.id])]; setting({ seenHelp: h }); begin(); };
   async function begin() {
     const ok = await audio.unlock(); if (!ok && !yt) { setPhase('ready'); return; }
     if (route.replay && !R.current.replay) { const r = await db.get('replays', chart.id); if (!r) { toast('リプレイがありません', 'err'); back(); return; } R.current.replay = r; build(); }
@@ -88,7 +91,9 @@ export function PlayScreen({ route }) {
   const pd = (e) => { e.stopPropagation(); const m = st.pauseMode; if (m === 'tap') return pause(); if (m === 'hold') { const t0 = performance.now(), f = () => { const p = (performance.now() - t0) / 450; setRing(Math.min(1, p)); if (p >= 1) { setRing(0); pause(); } else hold.current = requestAnimationFrame(f); }; hold.current = requestAnimationFrame(f); } else { const n = performance.now(); if (n - (R.current.tap || 0) < 420) { setRing(0); pause(); } else { R.current.tap = n; setRing(0.5); setTimeout(() => setRing(0), 420); } } };
   const pu = () => { cancelAnimationFrame(hold.current); if (st.pauseMode === 'hold') setRing(0); };
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !get().dialog) { e.preventDefault(); if (opt) setOpt(false); else if (phase === 'pause') resume(); else if (phase === 'play' || phase === 'wait') pause(); else if (phase === 'error' || phase === 'load' || phase === 'ready' || phase === 'intro') back(); } else if ((phase === 'ready' || phase === 'intro') && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); phase === 'intro' ? learned() : begin(); } else if (phase === 'pause' && e.code === 'KeyR' && !e.ctrlKey) retry(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
-  const resume = async () => { await audio.unlock(); S.current.opts = playOpts(get().settings, spec); const o = S.current.opts; S.current.travel = spec.speed.base / o.speed; S.current.jOff = o.judgeOffset / 1000; S.current.vOff = o.visualOffset / 1000; S.current.sOff = (yt ? o.youtubeOffset : o.audioOffset) / 1000; S.current.lay(); S.current.resume(); };
+  // 止めている間に設定を変えたら、その場で見せる
+  useEffect(() => { const se = S.current; if (phase !== 'pause' || !se) return; se.setOpts(playOpts(st, spec)); se.lay(); if (st.bgScene === 'user' && se.opts.bgUser) G.r.bg.image(se.opts.bgUser.src); }, [st, phase]);
+  const resume = async () => { await audio.unlock(); S.current.setOpts(playOpts(get().settings, spec)); S.current.lay(); S.current.resume(); };
   const retry = async () => { await audio.unlock(); const src = R.current.src; src.pause(); const se = build(); se.start(); };
   async function setRate(r) {
     const src = R.current.src, se = S.current; r = clamp(r, 0.25, 2); if (yt) { const a = src.rates(); r = a.reduce((x, y) => (Math.abs(y - r) < Math.abs(x - r) ? y : x), 1); }
@@ -97,7 +102,8 @@ export function PlayScreen({ route }) {
   }
   const jump = (d) => { const se = S.current, t = clamp((se.pausedAt ?? se.timeAt(performance.now() / 1000) + chart.offset) + d, 0, R.current.src.duration || 1e4); se.seek(t); tick((n) => n + 1); };
   const setAB = () => { const se = S.current, t = se.pausedAt ?? se.timeAt(performance.now() / 1000) + chart.offset; if (!loop) setLoop({ a: t, b: null }); else if (loop.b == null && t > loop.a + 0.5) { const l = { a: loop.a, b: t }; setLoop(l); se.from = l.a; se.to = l.b; se.loop = true; } else { setLoop(null); se.loop = false; se.to = null; se.from = song.audio.start || 0; } };
-  const keys = !ENV.coarse && (st.keys[spec.id] || (spec.keys.length ? spec.keys : autoKeys(spec.stage.lanes))), box = 'inset:0;' + (rect && h > w * 1.05 ? `padding-top:${rect.y + rect.h + 12}px` : rect ? (st.ytPos === 'right' ? `padding-right:${w - rect.x + 12}px` : `padding-left:${rect.x + rect.w + 12}px`) : ''), right = !(rect && st.ytPos === 'right' && w > h);
+  const keyLine = ENV.coarse ? null : specs.map((s, i) => html`<p key=${s.id}>${specs.length > 1 ? `${i ? '途中から' : '最初の'}キー(${s.name}): ` : 'キー: '}${(st.keys[s.id] || (s.keys.length ? s.keys : autoKeys(s.stage.lanes))).map((k) => keyName(k[0] || '')).join(' ')}</p>`);
+  const box = 'inset:0;' + (rect && h > w * 1.05 ? `padding-top:${rect.y + rect.h + 12}px` : rect ? (st.ytPos === 'right' ? `padding-right:${w - rect.x + 12}px` : `padding-left:${rect.x + rect.w + 12}px`) : ''), right = !(rect && st.ytPos === 'right' && w > h);
   // YouTube のプレイヤーには何も重ねない
   const menuAt = rect && h > w ? `top:${(rect.y + rect.h + h) / 2}px;max-height:${h - rect.y - rect.h - 16}px` : rect ? `left:${st.ytPos === 'right' ? rect.x / 2 : (rect.x + rect.w + w) / 2}px;width:min(430px,${w - rect.w - 24}px)` : '', sheetAt = !rect ? '' : h > w ? `max-height:${h - rect.y - rect.h}px` : st.ytPos === 'right' ? `left:0;right:auto;width:min(460px,${rect.x}px)` : `width:min(460px,${w - rect.x - rect.w}px)`;
   const kindOff = yt ? 'youtubeOffset' : 'audioOffset';
@@ -105,8 +111,8 @@ export function PlayScreen({ route }) {
     ${['play', 'wait', 'go'].includes(phase) ? html`<button type="button" class="pbtn" style=${`top:${(rect && h > w ? rect.y + rect.h : sf.t) + 4}px;${right ? `right:${sf.r + 2}px` : `left:${sf.l + 2}px`}`} aria-label="一時停止" onPointerDown=${pd} onPointerUp=${pu} onPointerCancel=${pu} onPointerLeave=${pu} onClick=${(e) => e.detail === 0 && pause()}><i></i>${ring ? html`<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#ffd21f" stroke-width="5" stroke-dasharray=${`${ring * 132} 200`} /></svg>` : null}<${Icon} n="pause" s="18" /></button>` : null}
     ${route.practice && ['play', 'pause', 'wait'].includes(phase) ? html`<div class="prac"><${Btn} icon="rewind" title="5秒戻る" onClick=${() => jump(-5)} /><${Btn} title="遅くする" onClick=${() => setRate(rate - (yt ? 0.25 : 0.1))}>−<//><span>${rate.toFixed(2)}倍</span><${Btn} title="速くする" onClick=${() => setRate(rate + (yt ? 0.25 : 0.1))}>+<//><${Btn} pressed=${!!loop} onClick=${setAB}>${!loop ? '区間の始点' : loop.b == null ? '区間の終点' : 'くり返し解除'}<//></div>` : null}
     ${(phase === 'load' || phase === 'go') && song && chart ? html`<div class=${'ready ' + phase} style=${box + (phase === 'go' ? ';pointer-events:none;background:#0008' : '')}><div class="lead"><img src=${jacketUrl(song, 512)} alt="" /><div><h2>${song.title}</h2><p>${song.artist}</p><span class="lv" style=${`background:${chart.color};color:${inkOn(chart.color)}`}>${chart.name} ${chart.level}</span>${yt ? html`<p>YouTubeプレイヤーを準備しています…</p>` : null}</div></div></div>` : null}
-    ${phase === 'intro' ? html`<div class="ready intro" style=${box}><h2>${fresh.length === chart.notes.length || !(st.seenHelp[spec.id] || []).length ? 'ノーツの取り方' : '新しいノーツ'}</h2><ul>${fresh.map((n) => html`<li key=${n.id}><${NoteIcon} n=${n} /><b>${n.name}</b><span>${howTo(n)}</span></li>`)}</ul>${keys ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}<button type="button" class="cta" onClick=${click(learned)}><i></i><span>はじめる</span></button></div>` : null}
-    ${phase === 'ready' ? html`<div class="ready" style=${box} onClick=${begin}><h2>${song.title}</h2><div class="big">タップして開始</div>${yt ? html`<p>広告が流れたときは、曲が始まるまで待ってからノーツが動き出します。</p>` : null}${keys && !yt ? html`<p>キー: ${keys.map((k) => keyName(k[0] || '')).join(' ')}</p>` : null}</div>` : null}
+    ${phase === 'intro' ? html`<div class="ready intro" style=${box}><h2>${!(st.seenHelp[spec.id] || []).length ? 'ノーツの取り方' : '新しいノーツ'}</h2><ul>${fresh.map(({ n }) => html`<li key=${n.name + n.id}><${NoteIcon} n=${n} /><b>${n.name}</b><span>${howTo(n)}</span></li>`)}</ul>${keyLine}<button type="button" class="cta" onClick=${click(learned)}><i></i><span>はじめる</span></button></div>` : null}
+    ${phase === 'ready' ? html`<div class="ready" style=${box} onClick=${begin}><h2>${song.title}</h2><div class="big">タップして開始</div>${yt ? html`<p>広告が流れたときは、曲が始まるまで待ってからノーツが動き出します。</p>` : null}${!yt ? keyLine : null}</div>` : null}
     ${phase === 'wait' && yt ? html`<div class="ready" style=${box + ';background:#0006;pointer-events:none'}><div class="big">${needTap ? 'プレイヤーの再生ボタンを押してください' : '曲の再生を待っています'}</div><p>${needTap ? 'ブラウザの制限で、自動では再生できませんでした。動画の中の再生ボタンを押すと始まります。' : '広告や読み込みが終わると、自動で始まります。'}</p></div>` : null}
     ${phase === 'error' && msg === 'nofile' ? html`<div class="ready" style=${box}><h2>曲の音声を選んでください</h2><p>${NoAudio(song)}</p><button type="button" class="cta" onClick=${async () => { audio.unlock(); if (await attachAudio(song)) replace('play', { ...route }); }}><i></i><span>音声を選ぶ</span></button><${Btn} onClick=${() => back()}>戻る<//></div>` : null}
     ${phase === 'error' && msg !== 'nofile' ? html`<div class="ready" style=${box}><h2>再生できません</h2><p>${msg}</p><${Btn} onClick=${() => back()} cls="inv">戻る<//></div>` : null}

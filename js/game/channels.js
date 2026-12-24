@@ -124,9 +124,9 @@ export class Channels {
 
 /** レイヤーごとの「流れた距離」。速さを時間で積分した折れ線。単位は等速時の秒。 */
 export class Scroll {
-  constructor(chan, layer, timing, bpmLinked, baseBpm, endSec) {
+  constructor(chan, layer, timing, bpmLinked, baseBpm, endSec, mul = 1) {
     const sp = chan.get('scroll', layer), jp = chan.get('jump', layer);
-    const bpmK = (t) => (bpmLinked ? timing.bpmAt(timing.tick(t) + 1e-6) / baseBpm : 1);
+    const bpmK = (t) => (bpmLinked ? timing.bpmAt(timing.tick(t) + 1e-6) / baseBpm : 1) * mul;
     const cuts = new Set([0, endSec + 5]);
     if (sp) for (const s of [...sp.sets, ...sp.pulses]) { cuts.add(Math.max(0, s.t0)); cuts.add(Math.max(0, s.t1)); }
     if (bpmLinked) for (const b of timing.bpms) cuts.add(b.s);
@@ -163,6 +163,12 @@ export class Scroll {
     if (i >= n) return P[n] + (t - T[n]) * this.v1;
     const d = T[i + 1] - T[i];
     return d > 0 ? P[i] + ((P[i + 1] - P[i]) * (t - T[i])) / d : P[i];
+  }
+  /** 時刻 from より後で、流れた距離が初めて p に届く時刻。届かなければ Infinity。 */
+  when(p, from = 0) {
+    const T = this.T, P = this.P, n = T.length - 1; let i = Math.max(0, lastLE(T, from)), a = from, pa = this.pos(from); if (pa >= p) return from;
+    for (; i < n; i++) { const b = T[i + 1], pb = P[i + 1]; if (b < a) continue; if (pb >= p) { const d = pb - pa; return d > 1e-12 ? a + ((b - a) * (p - pa)) / d : b; } a = b; pa = pb; }
+    return this.v1 > 1e-9 ? a + (p - pa) / this.v1 : Infinity;
   }
 }
 export { TPB };

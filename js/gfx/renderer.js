@@ -2,6 +2,7 @@
 import { clamp, hexRgb, lerp, TAU } from '../core/util.js';
 import { sampleAt } from '../game/compile.js';
 import { MOVE_VARS } from '../spec/model.js';
+import { flashAt } from '../game/segs.js';
 import { Atlas, Batch, padOf, Post, rgba, SH, SURF } from './gl.js';
 import { Background } from './background.js';
 
@@ -55,8 +56,9 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2 が使えません');
     this.css = [300, 150]; this.dpr = 1; this.quality = 1; this.time = 0;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); this.resize(...this.css, this.dpr); if (this.spec) this.setSpec(this.spec, true); });
-    this.init(); this.parts = []; this.fxs = []; this.beamV = []; this.jt = null; this.jts = []; this.comboT = -9;
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); this.looks = new WeakMap(); this.resize(...this.css, this.dpr); if (this.spec) this.setSpec(this.spec, true); });
+    this.looks = new WeakMap(); this.user = {}; this.userK = '{}'; this.ga = 1; this.lows = new Map(); this.beamsOf = new Map(); this.mk = 1;
+    this.init(); this.parts = []; this.fxs = []; this.jt = null; this.jts = []; this.comboT = -9;
   }
   init() { const gl = this.gl; gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.b = new Batch(gl); this.atlas = new Atlas(gl, 2048); this.bg = new Background(gl); this.post = null; }
   resize(w, h, dpr) {
@@ -66,23 +68,26 @@ export class Renderer {
   }
 
   // ---- 仕様に合わせた色の準備 ----
+  /** 遊ぶ人が選んだ色({lane,line,rail,div,c1,c2,c3,combo,score,life})。空なら仕様の色。 */
+  setUser(u) { const k = JSON.stringify(u || {}); if (k === this.userK) return; this.userK = k; this.user = u || {}; this.looks = new WeakMap(); const sp = this.spec; this.spec = null; if (sp) this.setSpec(sp); }
   setSpec(spec, force) {
-    if (this.spec === spec && !force) return;
-    this.spec = spec; this.nf = hudFont(spec); const lk = spec.look, paper = lk.theme === 'paper';
-    const ink = (h) => { const c = hexRgb(h); return paper ? [1 - c[0], 1 - c[1], 1 - c[2]] : c; };
-    this.ink = ink; this.paper = paper; this.C = [ink(lk.c1), ink(lk.c2), ink(lk.c3)];
-    this.styles = new Map();
+    if (this.spec === spec && !force) return; let L = force ? null : this.looks.get(spec); if (!L) { L = this.makeLook(spec); this.looks.set(spec, L); }
+    this.spec = spec; Object.assign(this, L);
+  }
+  makeLook(spec) {
+    const U = this.user, lk = { ...spec.look }, paper = lk.theme === 'paper'; for (const k of ['c1', 'c2', 'c3', 'lane', 'rail', 'line']) if (U[k]) lk[k] = U[k];
+    const ink = (h) => { const c = hexRgb(h); return paper ? [1 - c[0], 1 - c[1], 1 - c[2]] : c; }, or = (h) => (h ? ink(h) : WHITE), styles = new Map();
     for (const n of spec.notes) {
       const l = n.look, c = ink(l.color), c2 = l.color2 ? ink(l.color2) : c.map((v) => v * 0.62);
-      this.styles.set(n.id, { l, c, c2, body: l.body.color ? ink(l.body.color) : c, img: null, src: l.img });
-      if (l.img) { const im = new Image(); im.onload = () => { const s = this.styles.get(n.id); if (s && s.src === l.img) s.img = this.atlas.image(n.id + l.img.length + l.img.slice(-24), im); }; im.src = l.img; }
+      styles.set(n.id, { l, c, c2, body: l.body.color ? ink(l.body.color) : c, img: null, src: l.img });
+      if (l.img) { const im = new Image(); im.onload = () => { const q = styles.get(n.id); if (q && q.src === l.img) q.img = this.atlas.image(n.id + l.img.length + l.img.slice(-24), im); }; im.src = l.img; }
     }
-    this.laneC = spec.stage.colors.map((c) => (c ? ink(c) : null)); this.tiers = spec.judge.tiers.map((t) => ({ ...t, c: ink(t.color === '#ffffff' ? '#ffffff' : t.color) }));
-    if (paper) this.tiers.forEach((t) => { if (t.color === '#ffffff') t.c = WHITE; });
-    this.laneBg = hexRgb(lk.lane); this.railC = lk.rail === '#ffffff' ? WHITE : ink(lk.rail); this.lineC = lk.line === '#ffffff' ? WHITE : ink(lk.line);
-    if (paper) this.laneBg = [0, 0, 0];
+    const tiers = spec.judge.tiers.map((t) => ({ ...t, c: ink(t.color) })); if (paper) tiers.forEach((t) => { if (t.color === '#ffffff') t.c = WHITE; });
     if (lk.bg === 'image') this.bg.image(lk.bgImg);
+    return { nf: hudFont(spec), ink, paper, lk, C: [ink(lk.c1), ink(lk.c2), ink(lk.c3)], styles, tiers, laneC: spec.stage.colors.map((c) => (c ? ink(c) : null)), laneBg: paper && !U.lane ? [0, 0, 0] : ink(lk.lane), railC: lk.rail === '#ffffff' ? WHITE : ink(lk.rail), lineC: lk.line === '#ffffff' ? WHITE : ink(lk.line), divC: or(U.div), barC: or(U.bar), comboC: U.combo ? ink(U.combo) : null, scoreC: or(U.score), lifeC: U.life ? ink(U.life) : null, flickC: ink('#ff3d9a'), flickC2: ink('#b01560') };
   }
+  /** 区間 q(舞台・譜面・判定の組)を描く準備をする。 */
+  use(q, t) { this.st = q.stage; this.setSpec(q.rt.spec); if (t !== undefined) q.np = q.rt.scrolls.map((c) => c.pos(t)); this.nowPos = q.np; this.beamV = this.beamsOf.get(q.rt) || (this.beamsOf.set(q.rt, []), this.beamsOf.get(q.rt)); this.ga = q.a ?? 1; }
   /** 使う文字を先に作っておき、プレイ中の引っかかりを防ぐ。 */
   prewarm(texts = []) {
     if (this.atlas.full) this.atlas.reset(); this.nf = hudFont(this.spec); this.bg.ensure(this.spec.look.bg);
@@ -92,7 +97,7 @@ export class Renderer {
     for (const t of ['FAST', 'SLOW', 'COMBO', 'AUTO', 'READY', 'FULL COMBO', 'ALL ' + this.tiers[0].name]) this.atlas.text(t, Math.round(24 * k), this.nf);
     for (const t of texts) this.atlas.text(t.s, Math.round(40 * k * Math.min(2, t.size)), this.nf);
   }
-  reset() { this.fxs.length = 0; this.parts.length = 0; this.beamV = []; this.jt = null; this.jts = []; this.comboT = -9; this.low = 0; }
+  reset() { this.fxs.length = 0; this.parts.length = 0; this.beamsOf.clear(); this.lows.clear(); this.jt = null; this.jts = []; this.comboT = -9; }
 
   // ---- 図形の部品 ----
   quadL(line, X, Y, W, hw, hh, pad, rot = 0) {
@@ -121,7 +126,7 @@ export class Renderer {
       st.loc(line, ri * Math.cos(q), ri * Math.sin(q), 1, P); b.v(P[0], P[1], P[2], uq, c); st.loc(line, ri * Math.cos(p), ri * Math.sin(p), 1, P); b.v(P[0], P[1], P[2], up, c);
     }
   }
-  set(shape, add, a, b, c, c1, a1, c2 = c1, a2 = a1) { if (SDF.has(shape)) b = (this.sf || 0) + clamp(b, 0, 1) * 0.98; this.b.setPar(shape + clamp(add, 0, 0.98) * 0.5, a, b, c, 1, 1, rgba(c1[0], c1[1], c1[2], a1), rgba(c2[0], c2[1], c2[2], a2)); }
+  set(shape, add, a, b, c, c1, a1, c2 = c1, a2 = a1) { if (this.ga < 1) { a1 *= this.ga; a2 *= this.ga; } if (SDF.has(shape)) b = (this.sf || 0) + clamp(b, 0, 1) * 0.98; this.b.setPar(shape + clamp(add, 0, 0.98) * 0.5, a, b, c, 1, 1, rgba(c1[0], c1[1], c1[2], a1), rgba(c2[0], c2[1], c2[2], a2)); }
 
   // ---- 文字 ----
   text(s, x, y, px, o = {}) {
@@ -132,6 +137,8 @@ export class Renderer {
     b.v(X + st, t, 1, g.u0, g.v0); b.v(X + w * sx + st, t, 1, g.u1, g.v0); b.v(X + w * sx - st, bt, 1, g.u1, g.v1); b.v(X - st, bt, 1, g.u0, g.v1);
     return g.adv * k * sx;
   }
+  /** 頂点ごとに色を変えるときの色。区間の濃さも掛ける。 */
+  ca(c, a) { return rgba(c[0], c[1], c[2], a * this.ga); }
   /** 3版をずらして重ねた文字。d がズレ幅(px)。 */
   plates(s, x, y, px, d, o = {}) {
     const a = o.a ?? 1;
@@ -153,10 +160,10 @@ export class Renderer {
     if (kind === 'ring') {
       const u = x + w / 2, a = (st.st.ringStart + (st.st.ringSweep * u) / st.st.lanes) * RAD; sc = st.scaleAt(v); R = st.ringR(v) + o.dy; X = R * Math.cos(a); Y = R * Math.sin(a);
       hh = (st.noteH * l.h * size * sc) / 2 * (barLike ? 0.42 : 1); hw = barLike ? hh * 2 : hh; if (!barLike || o.rot) rot += a + Math.PI / 2;
-      if (barLike) { this.sf = SURF[l.surf] || 0; this.set(SHAPE[l.shape] || SH.BOX, 0, hh * round, l.edge, l.glow, c, al * dim, c2); this.sf = 0; const g = 0.06; this.arc(line, x + g, x + w - g, R, hh, padOf(hh)); }
+      if (barLike) { this.sf = SURF[l.surf] || 0; this.set(SHAPE[l.shape] || SH.BOX, 0, hh * round, l.edge, l.glow, c, al * dim, c2); this.sf = 0; const g = 0.06, j = 0.07 * (this.lk.gap ?? 1); this.arc(line, x + g + (o.jl ? j : 0), x + w - g - (o.jr ? j : 0), R, hh, padOf(hh)); }
     } else if (kind === 'panel') { const p = st.cellPos(x); X = p[0] + o.dx; Y = p[1] + o.dy; hw = hh = (st.noteH * l.h * size) / 2; } else {
       if (kind === 'scan') { X = st.xpx(x + w / 2) + o.dx; Y = lerp(st.top, st.bot, v) + o.dy; hh = (st.noteH * l.h * size) / 2; hw = barLike ? ((st.lx(x + w) - st.lx(x)) * st.cross) / 2 : hh; } else {
-        const gap = Math.min(3, st.cross * 0.004); x0 = st.xpx(x) + gap + o.dx; x1 = st.xpx(x + w) - gap + o.dx; W = st.wv(v); X = (x0 + x1) / 2; Y = -(1 + st.k) * st.H * v + o.dy; hw = Math.max(1, (x1 - x0) / 2); hh = (st.noteH * l.h * size) / 2 * (l.shape === 'block' ? 1.5 : 1);
+        W = st.wv(v); const gu = this.lk.gap ?? 1, g0 = Math.min(3, st.cross * 0.004), gj = gu > 0 ? Math.max(g0, clamp(st.noteH * 0.13, 2.5, 8) * gu, 1.5 * W * Math.min(1, gu)) : g0, mxg = Math.max(0, (st.xpx(x + w) - st.xpx(x)) * 0.3); x0 = st.xpx(x) + Math.min(mxg, o.jl ? gj : g0) + o.dx; x1 = st.xpx(x + w) - Math.min(mxg, o.jr ? gj : g0) + o.dx; X = (x0 + x1) / 2; Y = -(1 + st.k) * st.H * v + o.dy; hw = Math.max(1, (x1 - x0) / 2); hh = (st.noteH * l.h * size) / 2 * (l.shape === 'block' ? 1.5 : 1);
         if (!barLike) hw = hh = Math.min(hh, st.st.lanes > 2 ? hw * 1.2 : 1e9);
       }
     }
@@ -169,20 +176,22 @@ export class Renderer {
       if (kind === 'plane' && barLike && !rot) this.quadP(line, x0, x1, v, hh, pad); else this.quadL(line, X, Y, W, hw, hh, pad, rot);
     }
     if (al * dim < 0.12) return;
-    this.core(line, l.core, X, Y, W, barLike && kind === 'ring' ? hh * 3 : hw, hh, rot, al * dim, c, barLike);
-    if (l.icon !== 'none') this.icon(line, l.icon, X, Y, W, hw, hh, kind === 'ring' && !o.rot ? rot : 0, al * dim, c, o.dir);
+    if ((o.jl || o.jr) && kind === 'plane' && barLike && !rot && hw > hh * 1.1 && (this.lk.gap ?? 1) > 0) { const e = Math.max(1, hh * 0.13), y = hh * 0.8; for (const [on, xx] of [[o.jl, x0 + e * 2.4], [o.jr, x1 - e * 2.4]]) if (on) { this.set(SH.BOX, 0, e, 0, 0, WHITE, al * dim * 0.95); this.quadP(line, xx - e, xx + e, v, y, 1); } } // 隣り合う端に、ふちと同じ傾きの線を入れて、2つに見せる
+    if (l.core !== 'none') this.core(line, l.core, X, Y, W, barLike && kind === 'ring' ? hh * 3 : hw, hh, rot, al * dim, c, barLike, l.coreS ?? 1, kind === 'plane' && barLike && !rot ? v : null);
+    if (l.icon !== 'none') this.icon(line, l.icon, X, Y, W, hw, hh, kind === 'ring' && !o.rot ? rot : 0, al * dim, c, o.dir, (l.iconS ?? 1) * this.mk);
   }
   imgQuad(line, X, Y, W, hw, hh, rot, g) { const st = this.st, b = this.b; b.hx = hw; b.hy = hh; const rx = Math.cos(rot), ry = Math.sin(rot); for (let i = 0; i < 4; i++) { const u = i === 0 || i === 3 ? -hw : hw, v = i < 2 ? -hh : hh; st.loc(line, X + u * rx - v * ry, Y + u * ry + v * rx, W, P); b.v(P[0], P[1], P[2], u < 0 ? g.u0 : g.u1, v < 0 ? g.v0 : g.v1); } }
-  core(line, k, X, Y, W, hw, hh, rot, al, c, bar) {
-    if (k === 'none') return;
-    if (k === 'star' || k === 'tri') { this.set(k === 'star' ? SH.STAR : SH.TRI, 0, 0, 0, 0, WHITE, al); this.sf = 0; const q = hh * (bar ? 1.05 : 0.62); this.quadL(line, X, Y, W, q, q, 2, rot); } else if (k === 'split') { this.set(SH.QUAD, 0, 0, 0, 0, [0.02, 0.03, 0.06], al * 0.85); this.quadL(line, X, Y, W, bar ? Math.max(2, hh * 0.22) : hh * 0.16, hh, 0, rot); } else if (k === 'ends') { for (const q of [-1, 1]) { this.set(SH.BOX, 0, 2, 0, 0, WHITE, al * 0.95); this.quadL(line, X + q * (hw - Math.max(3, hh * 0.45)) * Math.cos(rot), Y + q * (hw - Math.max(3, hh * 0.45)) * Math.sin(rot), W, Math.max(1.5, hh * 0.2), hh * 0.62, 1.5, rot); } } else if (k === 'line') { this.set(SH.BOX, 0, 9, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hw * 0.7, Math.max(0.8, hh * 0.17), 1.5, rot); } else if (k === 'dot') { this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); this.quadL(line, X, Y, W, hh * 0.45, hh * 0.45, 2, rot); } else if (k === 'double') {
+  /** 頭の中の印。pv は、奥行きのあるレーンで横長のノーツを描くときの位置(ふちと同じ傾きにする)。 */
+  core(line, k, X, Y, W, hw, hh, rot, al, c, bar, z = 1, pv = null) {
+    if (z !== 1 && k !== 'line' && k !== 'plates' && k !== 'ends') hh *= z;
+    if (k === 'star' || k === 'tri') { this.set(k === 'star' ? SH.STAR : SH.TRI, 0, 0, 0, 0, WHITE, al); this.sf = 0; const q = hh * (bar ? 1.05 : 0.62); this.quadL(line, X, Y, W, q, q, 2, rot); } else if (k === 'split') { this.set(SH.QUAD, 0, 0, 0, 0, [0.02, 0.03, 0.06], al * 0.85); const e = bar ? Math.max(2, hh * 0.22) : hh * 0.16; if (pv !== null) this.quadP(line, X - e, X + e, pv, hh, 0); else this.quadL(line, X, Y, W, e, hh, 0, rot); } else if (k === 'ends') { const e = Math.max(1.5, hh * 0.2 * z), y = hh * Math.min(0.95, 0.62 * z), r = hw - Math.max(3, hh * 0.45); for (const q of [-r, r]) { this.set(SH.BOX, 0, 2, 0, 0, WHITE, al * 0.95); if (pv !== null) this.quadP(line, X + q - e, X + q + e, pv, y, 1.5); else this.quadL(line, X + q * Math.cos(rot), Y + q * Math.sin(rot), W, e, y, 1.5, rot); } } else if (k === 'line') { this.set(SH.BOX, 0, 9, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, Math.min(hw * 0.92, hw * 0.7 * Math.sqrt(z)), Math.max(0.8, hh * 0.17 * z), 1.5, rot); } else if (k === 'dot') { this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); this.quadL(line, X, Y, W, hh * 0.45, hh * 0.45, 2, rot); } else if (k === 'double') {
       this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al); for (const q of [-0.5, 0.5]) this.quadL(line, X + (bar ? hw * q * Math.cos(rot) : 0), Y + (bar ? hw * q * Math.sin(rot) : hh * q), W, hh * 0.5, hh * 0.5, 2, rot);
     } else if (k === 'diamond') { const r = Math.min(hh * 1.7, Math.max(hh * 0.72, hw * 0.8)); this.set(SH.DIAMOND, 0, 0, 0.9, 0.25, c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.4, rot); } else if (k === 'ring') { this.set(SH.RING, 0, hh * 0.07, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.6, hh * 0.6, 2, rot); this.set(SH.CIRCLE, 0, 0, 0, 0, WHITE, al * 0.95); this.quadL(line, X, Y, W, hh * 0.18, hh * 0.18, 2, rot); } else if (k === 'cross') { this.set(SH.CROSS, 0, hh * 0.2, 0, 0, WHITE, al * 0.9); this.quadL(line, X, Y, W, hh * 0.8, hh * 0.8, 1, rot); } else if (k === 'plates') {
       const t = Math.max(1, hh * 0.16); for (let i = 0; i < 3; i++) { this.set(SH.BOX, 0, 9, 0, 0, this.C[i], al); this.quadL(line, X, Y + (i - 1) * hh * 0.5, W, hw * 0.78, t, 1.5, rot); }
     }
   }
-  icon(line, k, X, Y, W, hw, hh, rot, al, c, dir) {
-    const S = clamp(hw * 0.62, this.st.noteH * 0.5, this.st.noteH * 1.05), an = k === 'flick', ang = (dir == null ? (k === 'down' ? 90 : -90) : dir) * RAD + rot, dx = Math.cos(ang), dy = Math.sin(ang), ph = an ? (this.time * 1.9) % 1 : 0.5, n = an ? 3 : 1, r = ang + Math.PI / 2;
+  icon(line, k, X, Y, W, hw, hh, rot, al, c, dir, z = 1) {
+    if (z <= 0.01) return; const S = clamp(hw * 0.62, this.st.noteH * 0.5, this.st.noteH * 1.05) * z, an = k === 'flick', ang = (dir == null ? (k === 'down' ? 90 : -90) : dir) * RAD + rot, dx = Math.cos(ang), dy = Math.sin(ang), ph = an ? (this.time * 1.9) % 1 : 0.5, n = an ? 3 : 1, r = ang + Math.PI / 2;
     const step = S * 0.62, base = (dir == null || an) ? hh * (Math.abs(dy) > 0.5 || rot ? 1.1 : 0) + S * 0.55 : 0, bx = X + (Math.abs(dy) > 0.5 || rot ? dx * base : dx * hw * 0.25), by = Y + (Math.abs(dy) > 0.5 || rot ? dy * base : -hh * 1.1 - S * 0.5);
     for (let i = 0; i < n; i++) { const q = (i + ph) / n, a = an ? Math.sin(Math.PI * Math.min(1, q * 1.15)) : 1; if (a <= 0.02) continue; this.set(SH.CHEV, 0, 0, 0, 0, WHITE, al * a, c, al * a); this.quadL(line, bx + dx * (q - 0.3) * step * n * 0.8, by + dy * (q - 0.3) * step * n * 0.8, W, S * 0.9, S * 0.58, 1.5, r); }
   }
@@ -197,12 +206,17 @@ export class Renderer {
     const narrow = l.w, fadeA = (v) => this.fade(v);
     const put = (t, pos, x, w) => {
       let v; const cx = x + w / 2 + o.dxu, hwu = (w / 2) * narrow; let ax, ay, aw, bx, by, bw, yl;
-      if (kind === 'plane') { v = (pos - nowPos) * k; const W = st.wv(v), Y = -(1 + st.k) * st.H * v; st.loc(n.line, st.xpx(cx - hwu), Y, W, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, st.xpx(cx + hwu), Y, W, P); bx = P[0]; by = P[1]; bw = P[2]; yl = pos * 600; } else if (kind === 'ring') { v = (pos - nowPos) * k; const r = st.ringR(v), an = (st.st.ringStart + (st.st.ringSweep * cx) / st.st.lanes) * RAD, h = st.noteH * 0.5 * narrow * st.scaleAt(v), X = r * Math.cos(an), Y = r * Math.sin(an), nx = -Math.sin(an) * h, ny = Math.cos(an) * h; st.loc(n.line, X + nx, Y + ny, 1, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X - nx, Y - ny, 1, P); bx = P[0]; by = P[1]; bw = P[2]; yl = r; } else return;
+      if (kind === 'plane') { v = (pos - nowPos) * k; const W = st.wv(v), Y = -(1 + st.k) * st.H * v; let X0 = st.xpx(cx - hwu), X1 = st.xpx(cx + hwu); const mn = 2.6 * W; if (X1 - X0 < mn) { const m = (X0 + X1) / 2; X0 = m - mn / 2; X1 = m + mn / 2; } st.loc(n.line, X0, Y, W, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X1, Y, W, P); bx = P[0]; by = P[1]; bw = P[2]; yl = pos * 600; } else if (kind === 'ring') { v = (pos - nowPos) * k; const r = st.ringR(v), an = (st.st.ringStart + (st.st.ringSweep * cx) / st.st.lanes) * RAD, h = st.noteH * 0.5 * narrow * st.scaleAt(v), X = r * Math.cos(an), Y = r * Math.sin(an), nx = -Math.sin(an) * h, ny = Math.cos(an) * h; st.loc(n.line, X + nx, Y + ny, 1, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X - nx, Y - ny, 1, P); bx = P[0]; by = P[1]; bw = P[2]; yl = r; } else return;
       const f = fadeA(v), ca = f < 1 ? this.fadeCol(c1, f) : c1, cb = f < 1 ? this.fadeCol(c2, f) : c2;
       if (have && Math.min(pv, v) < 1.02 && Math.max(pv, v) > -0.4) { b.v(lx, ly, lw, -1, py, this._pa, this._pb); b.v(rx, ry, rw, 1, py, this._pa, this._pb); b.v(bx, by, bw, 1, yl, ca, cb); b.v(ax, ay, aw, -1, yl, ca, cb); }
       have = true; pv = v; lx = ax; ly = ay; lw = aw; rx = bx; ry = by; rw = bw; py = yl; this._pa = ca; this._pb = cb;
     };
     const t = s.t; let i = 0;
+    if (o.clip) { // 逆走: 判定線より手前と、区間の外は描かない
+      const [lo, hi] = o.clip, q = o.k || 1, cut = (a, b, p) => a + (b - a) * p;
+      for (let j = 0; j + 1 < m; j++) { const a = j * 4, b = a + 4, p0 = S[a + 1], p1 = S[b + 1], d = p1 - p0; let u0 = 0, u1 = 1; if (Math.abs(d) < 1e-9) { if (p0 < lo || p0 > hi) { have = false; continue; } } else { const ua = (lo - p0) / d, ub = (hi - p0) / d; u0 = Math.max(0, Math.min(ua, ub)); u1 = Math.min(1, Math.max(ua, ub)); } if (u1 < u0) { have = false; continue; } if (u0 > 0) have = false; put(0, cut(p0, p1, u0), cut(S[a + 2], S[b + 2], u0) * q, cut(S[a + 3], S[b + 3], u0) * q); put(0, cut(p0, p1, u1), cut(S[a + 2], S[b + 2], u1) * q, cut(S[a + 3], S[b + 3], u1) * q); }
+      return;
+    }
     if (t > S[0] && !o.full) { sampleAt(S, t, S2); put(t, nowPos, S2[0], S2[1]); while (i < m && S[i * 4] <= t) i++; }
     for (; i < m; i++) put(S[i * 4], S[i * 4 + 1], S[i * 4 + 2], S[i * 4 + 3]);
   }
@@ -210,46 +224,48 @@ export class Renderer {
   fade(v) { let a = 1; if (v > 0.9) a = clamp((1.02 - v) / 0.12, 0, 1); if (this.sudden > 0) a *= 1 - smooth(1 - this.sudden - 0.05, 1 - this.sudden + 0.02, v); if (this.hidden > 0) a *= smooth(this.hidden - 0.03, this.hidden + 0.05, v); return a; }
 
   // ---- 1フレーム ----
-  /** s: {stage, rt, judge, score, t, travel, opts, touches, dt, hud, paused, intro} */
+  /** s: {segs:[{stage, rt, judge, travel, scanY, a}](見えている区間), main:主役, score, t, opts, dt, hud, paused, intro} segs が無ければ s 自身を1つの区間とみなす */
   game(s) {
     if (this.lost) return;
-    const gl = this.gl, { stage: st, rt, t } = s, ch = rt.chan, lk = rt.spec.look, q = this.quality, [w, h] = this.css;
-    this.st = st; this.time += s.dt; this.setSpec(rt.spec);
+    const gl = this.gl, { t } = s, L = s.segs || [s], m = s.main || L[L.length - 1], { stage: st, rt } = m, ch = rt.chan, q = this.quality, [w, h] = this.css;
+    this.time += s.dt; this.mk = s.opts.markS || 1; this.setUser(s.opts.colors); this.st = st; this.setSpec(rt.spec); const lk = rt.spec.look;
     const bt = rt.timing.tick(Math.max(-60, t)) / 1920, ph = bt - Math.floor(bt), beat = t < -0.02 ? 0 : Math.exp(-ph * 4.2);
     this.sudden = clamp(ch.val('sudden', 0, t) + (s.opts.sudden || 0), 0, 1); this.hidden = clamp(ch.val('hidden', 0, t) + (s.opts.hidden || 0), 0, 1);
-    const shake = ch.val('fx.shake', 0, t), split = Math.max(0, ch.val('fx.split', 0, t)), inv = clamp(this.paper ? 1 - ch.val('fx.invert', 0, t) : ch.val('fx.invert', 0, t), 0, 1), flash = clamp(ch.val('fx.flash', 0, t), 0, 1), dim = clamp(ch.val('fx.dim', 0, t), 0, 1);
-    st.update(ch, t, shake * (s.opts.motion === false ? 0 : 1));
-    const mo = s.opts.motion !== false, scn = s.opts.bgScene && s.opts.bgScene !== 'auto' ? s.opts.bgScene : lk.bg;
-    const B = { style: scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: this.C, vp: this.vanish(st), img: scn === 'image' ? lk.bgImg : s.jacket, q, bright: lk.bright * 1.25 * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
+    const shake = ch.val('fx.shake', 0, t), split = Math.max(0, ch.val('fx.split', 0, t)), inv = clamp(this.paper ? 1 - ch.val('fx.invert', 0, t) : ch.val('fx.invert', 0, t), 0, 1), flash = clamp(ch.val('fx.flash', 0, t) + (s.all?.segs.length > 1 && s.opts.motion !== false ? flashAt(s.all, t) : 0), 0, 1), dim = clamp(ch.val('fx.dim', 0, t), 0, 1);
+    for (const x of L) x.stage.update(x.rt.chan, t, shake * (s.opts.motion === false ? 0 : 1));
+    const mo = s.opts.motion !== false, own = s.opts.bgScene === 'user' && s.opts.bgUser, scn = own ? 'image' : s.opts.bgScene && s.opts.bgScene !== 'auto' && s.opts.bgScene !== 'user' ? s.opts.bgScene : lk.bg;
+    const B = { style: scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: this.C, vp: this.vanish(st), img: own ? own.src : scn === 'image' ? lk.bgImg : s.jacket, pose: own || null, q, bright: (own ? 1 : lk.bright * 1.25) * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
     const usePost = q >= 2 || (q >= 1 && split > 0.02);
     if (usePost) { this.post ||= new Post(gl); this.post.resize(this.cv.width, this.cv.height); this.post.bind(); } else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); }
     this.bg.blit(B);
     this.b.begin(w, h, this.atlas.tex, this.time); this.b.calls = 0;
-    this.lanes(s, beat, 1 - dim * 0.6);
-    if (s.hud !== false) this.comboHud(s);
-    this.notes(s);
-    this.effects(s);
-    for (const x of ch.texts) if (t >= x.t0 && t < x.t1 && x.s) { const p = (t - x.t0) / (x.t1 - x.t0), a = Math.min(1, (t - x.t0) / 0.15, (x.t1 - t) / 0.25) * x.alpha; this.plates(x.s, st.R.x + st.R.w * x.x, st.R.y + st.R.h * x.y, Math.min(st.R.w, st.R.h) * 0.075 * x.size, 10 * Math.max(0, 1 - p * 8), { a, res: 40 * Math.min(2, x.size) }); }
-    if (s.hud !== false) this.hud(s, beat);
+    const each = (f) => { for (const x of L) { if ((x.a ?? 1) < 0.004) continue; this.use(x); f(x === s ? s : { ...s, ...x, touches: s.touches === undefined && x.judge && !x.judge.auto ? x.judge.touches : s.touches }); } this.use(m); this.ga = 1; };
+    each((x) => this.lanes(x, beat, 1 - dim * 0.6));
+    if (s.hud !== false) this.comboHud({ ...s, rt, stage: st });
+    each((x) => this.notes(x));
+    this.fxs = this.fxs.filter((f) => this.time - f.t0 <= 0.5); each((x) => this.effects(x)); this.particles(s);
+    for (const x of s.all?.texts || ch.texts) if (t >= x.t0 && t < x.t1 && x.s) { const p = (t - x.t0) / (x.t1 - x.t0), a = Math.min(1, (t - x.t0) / 0.15, (x.t1 - t) / 0.25) * x.alpha; this.plates(x.s, st.R.x + st.R.w * x.x, st.R.y + st.R.h * x.y, Math.min(st.R.w, st.R.h) * 0.075 * x.size, 10 * Math.max(0, 1 - p * 8), { a, res: 40 * Math.min(2, x.size) }); }
+    if (s.hud !== false) this.hud({ ...s, rt, stage: st }, beat);
     if (flash > 0.003) { this.set(SH.QUAD, 0, 0, 0, 0, WHITE, flash); this.quadS(w / 2, h / 2, w / 2, h / 2); }
     this.b.flush();
     if (usePost) { this.post.finish({ bloom: q >= 2 ? 0.42 : 0, split: split * 9 * this.dpr, invert: inv }); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else if (inv > 0.003) { gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_COLOR); this.set(SH.QUAD, 0, 0, 0, 0, [inv, inv, inv], 1); this.quadS(w / 2, h / 2, w / 2, h / 2); this.b.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
   }
 
   lanes(s, beat, vis) {
-    const { stage: st, rt, t } = s, lk = rt.spec.look, kind = st.st.kind, n = st.st.lanes, H = st.H, k = st.k, la = lk.laneA * (s.opts.lane ?? 1) * rt.chan.val('lane.alpha', 0, t) * vis, W2 = (st.cross * st.laneMul) / 2;
+    const { stage: st, rt, t } = s, lk = this.lk, kind = st.st.kind, n = st.st.lanes, H = st.H, k = st.k, la = lk.laneA * (s.opts.lane ?? 1) * rt.chan.val('lane.alpha', 0, t) * vis, W2 = (st.cross * st.laneMul) / 2;
     const vAt = (y) => -y / (y * k + (1 + k) * H); // 判定線より y px 手前の v
     for (let i = 0; i < st.M.length; i++) {
       const al = st.alpha[i]; if (al < 0.004) continue;
       if (kind === 'plane') {
         const vb = vAt(st.vert ? Math.min(st.R.h, st.D) * 0.4 : st.R.w * 0.35), Y = (v) => -(1 + k) * H * v;
-        const strip = (x0, x1, v0, v1, c, a0, a1) => { this.set(SH.QUAD, 0, 0, 0, 0, c, 1); const b = this.b, A = rgba(c[0], c[1], c[2], a0), B = rgba(c[0], c[1], c[2], a1); st.loc(i, x0, Y(v1), st.wv(v1), P); b.v(P[0], P[1], P[2], 0, 0, B, B); st.loc(i, x1, Y(v1), st.wv(v1), P); b.v(P[0], P[1], P[2], 0, 0, B, B); st.loc(i, x1, Y(v0), st.wv(v0), P); b.v(P[0], P[1], P[2], 0, 0, A, A); st.loc(i, x0, Y(v0), st.wv(v0), P); b.v(P[0], P[1], P[2], 0, 0, A, A); };
+        const strip = (x0, x1, v0, v1, c, a0, a1) => { this.set(SH.QUAD, 0, 0, 0, 0, c, 1); const b = this.b, A = this.ca(c, a0), B = this.ca(c, a1); st.loc(i, x0, Y(v1), st.wv(v1), P); b.v(P[0], P[1], P[2], 0, 0, B, B); st.loc(i, x1, Y(v1), st.wv(v1), P); b.v(P[0], P[1], P[2], 0, 0, B, B); st.loc(i, x1, Y(v0), st.wv(v0), P); b.v(P[0], P[1], P[2], 0, 0, A, A); st.loc(i, x0, Y(v0), st.wv(v0), P); b.v(P[0], P[1], P[2], 0, 0, A, A); };
         if (la > 0.01) { strip(-W2, W2, 0, 0.75, this.laneBg, la * al, la * al * 0.85); strip(-W2, W2, 0.75, 1, this.laneBg, la * al * 0.85, 0); strip(-W2, W2, vb, 0, this.laneBg, la * al, la * al); }
-        const rail = (x, c, a, r) => { this.set(SH.LINE, 0, r, 0, 0, c, 1); const b = this.b, e = r + 3; b.hx = 1; b.hy = e; const p = (v, sg, aa) => { st.loc(i, x + sg * e, Y(v), st.wv(v), P); b.v(P[0], P[1], P[2], 0, sg * e, rgba(c[0], c[1], c[2], aa), rgba(c[0], c[1], c[2], aa)); }; p(1, -1, 0); p(1, 1, 0); p(0.6, 1, a); p(0.6, -1, a); p(0.6, -1, a); p(0.6, 1, a); p(vb, 1, a); p(vb, -1, a); };
-        if (st.st.div > 0 && lk.divA > 0) for (let j = st.st.div; j < n; j += st.st.div) rail(st.xpx(j), WHITE, lk.divA * al * vis, 0.6);
+        const rail = (x, c, a, r) => { this.set(SH.LINE, 0, r, 0, 0, c, 1); const b = this.b, e = r + 3; b.hx = 1; b.hy = e; const p = (v, sg, aa) => { st.loc(i, x + sg * e, Y(v), st.wv(v), P); const z = this.ca(c, aa); b.v(P[0], P[1], P[2], 0, sg * e, z, z); }; p(1, -1, 0); p(1, 1, 0); p(0.6, 1, a); p(0.6, -1, a); p(0.6, -1, a); p(0.6, 1, a); p(vb, 1, a); p(vb, -1, a); };
+        if (st.st.div > 0 && lk.divA > 0) for (let j = st.st.div; j < n; j += st.st.div) rail(st.xpx(j), this.divC, lk.divA * al * vis, 0.6);
         if (lk.rail !== '#000000') { rail(-W2 - 3, this.C[0], 0.85 * al * vis, 1.1); rail(W2 + 3, this.C[1], 0.85 * al * vis, 1.1); rail(-W2, this.railC, 0.9 * al * vis, 1); rail(W2, this.railC, 0.9 * al * vis, 1); }
         if (lk.barline && s.opts.barline !== false) { // 小節線
-          const np = this.nowPos[0]; let j = 0; const B = rt.bars; for (; j < B.length; j++) { const v = (B[j].pos[0] - np) / s.travel; if (v > 1 || v < vb) { if (v > 1 && rt.scrolls[0].simple) break; continue; } this.set(SH.LINE, 0, 0.7, 0, 0, WHITE, 0.3 * al * vis * this.fade(v)); this.quadP(i, -W2, W2, v, 2.5, 0); }
+          const np = this.nowPos[0], bar = (v, a) => { this.set(SH.LINE, 0, 0.7, 0, 0, this.barC, a * al * vis * this.fade(v)); this.quadP(i, -W2, W2, v, 2.5, 0); }; let j = 0; const B = rt.bars; for (; j < B.length; j++) { const v = (B[j].pos[0] - np) / s.travel; if (v > 1 || v < vb) { if (v > 1 && rt.scrolls[0].simple) break; continue; } if (B[j].hideTo > t) continue; bar(v, 0.3); }
+          for (const g of rt.revs || []) if (t >= g.t0 && t < g.lay[0].t1) { const now = g.lay[0].b - (np - g.lay[0].p0); for (const q of g.bars) { const v = (q.pos[0] - now) / s.travel; if (v > 0 && v < 1) bar(v, 0.3 * g.alpha); } }
         }
       } else if (kind === 'ring') {
         this.set(SH.CIRCLE, 0, 0, 0, 0, this.laneBg, la * al * 0.9); this.quadL(i, 0, 0, 1, st.rad, st.rad, 2);
@@ -277,7 +293,7 @@ export class Renderer {
     }
   }
   beams(s, i, al) {
-    const st = this.st, kind = st.st.kind, lk = s.rt.spec.look; if (lk.beam <= 0) return;
+    const st = this.st, kind = st.st.kind, lk = this.lk; if (lk.beam <= 0) return;
     const g = kind === 'plane' ? Math.max(1, st.st.div) : 1, n = Math.ceil(st.st.lanes / g), V = (this.beamV[i] ||= new Float32Array(n)), d = Math.exp(-s.dt * 13);
     for (let j = 0; j < n; j++) V[j] *= d;
     if (s.touches) for (const tc of s.touches.values()) for (const h of tc.hits) if (h.line === i) for (let j = Math.floor(h.u0 / g); j <= Math.floor(h.u1 / g); j++) if (j >= 0 && j < n) V[j] = 1;
@@ -286,54 +302,107 @@ export class Renderer {
       const u0 = j * g, u1 = Math.min(st.st.lanes, u0 + g), c = this.laneC[u0] && g === 1 ? this.laneC[u0] : WHITE;
       if (kind === 'plane') {
         const x0 = st.xpx(u0), x1 = st.xpx(u1), vt = 0.32 / (1 + st.k * 0.35), b = this.b, Y = (v) => -(1 + st.k) * st.H * v; this.set(SH.QUAD, 0.5, 0, 0, 0, c, 1);
-        const A = rgba(c[0], c[1], c[2], a * 0.42), Z = rgba(c[0], c[1], c[2], 0); const p = (x, v, q) => { st.loc(i, x, Y(v), st.wv(v), P); b.v(P[0], P[1], P[2], 0, 0, q, q); }; p(x0, vt, Z); p(x1, vt, Z); p(x1, 0, A); p(x0, 0, A);
+        const A = this.ca(c, a * 0.42), Z = this.ca(c, 0); const p = (x, v, q) => { st.loc(i, x, Y(v), st.wv(v), P); b.v(P[0], P[1], P[2], 0, 0, q, q); }; p(x0, vt, Z); p(x1, vt, Z); p(x1, 0, A); p(x0, 0, A);
       } else if (kind === 'ring') { this.set(SH.DOT, 0.7, 0.2, 0, 0, c, a * 0.5); const q = (st.st.ringStart + (st.st.ringSweep * (j + 0.5)) / n) * RAD, r = st.noteH * 0.9; this.quadL(i, Math.cos(q) * st.rad, Math.sin(q) * st.rad, 1, r, r, 0); } else if (kind === 'panel') { const p = st.cellPos(j), r = (st.cell * (1 - st.st.gap)) / 2; this.set(SH.BOX, 0.4, r * 0.18, 0.6, 0, WHITE, a * 0.3); this.quadL(i, p[0], p[1], 1, r, r, 2); }
     }
   }
 
   notes(s) {
-    const { stage: st, rt, t, travel } = s, ch = rt.chan, N = rt.notes, kind = st.st.kind, env = (this.env ||= new Float64Array(MOVE_VARS.length)), beat = rt.timing.tick(t) / 1920, nm = s.opts.noteSize || 1;
-    const lay = rt.scrolls.map((_, i) => ({ a: ch.val('note.alpha', i, t), s: ch.val('note.size', i, t) * nm, x: ch.val('note.x', i, t), hue: ch.val('note.hue', i, t) })), np = this.nowPos;
-    while (this.low < N.length && N[this.low].t1 < t - 1.2) this.low++;
-    const vis = (this.vis ||= []); vis.length = 0; const far = 1.02;
+    const { stage: st, rt, t, travel } = s, ch = rt.chan, N = rt.notes, kind = st.st.kind, LY = rt.layers || [], nL = rt.scrolls.length, nm = s.opts.noteSize || 1, np = this.nowPos;
+    const lay = rt.scrolls.map((_, i) => ({ a: ch.val('note.alpha', i, t) * (LY[i]?.alpha ?? 1), s: ch.val('note.size', i, t) * nm, x: ch.val('note.x', i, t), hue: ch.val('note.hue', i, t) }));
+    let low = this.lows.get(rt) || 0; while (low < N.length && N[low].t1 < t - 1.2) low++; this.lows.set(rt, low);
+    const B = (this.bk ||= []); while (B.length < nL) B.push([]); for (let i = 0; i < nL; i++) B[i].length = 0; const far = 1.02;
     const page = kind === 'scan' ? rt.timing.sec(rt.timing.tick(t) + 1920 * st.st.scanBeats * 0.92) - t : 0;
-    for (let i = this.low || 0; i < N.length; i++) {
+    if (rt.simple === undefined) rt.simple = rt.scrolls.every((c) => c.simple) && N.every((x) => x.spd === 1);
+    for (let i = low; i < N.length; i++) {
       const n = N[i], done = n.state === 2 || n.state === 3; if (done && (!n.long || n.state === 2 || t > n.t1 + 0.25) && !(n.state === 3 && t < n.hitT + 0.22)) continue;
-      if (kind === 'scan') { if (n.t - t > page || n.t1 < t - 0.6) { if (n.t - t > page + 1) break; continue; } vis.push(n); n._v = n.t; continue; }
+      if (kind === 'scan') { if (n.t - t > page || n.t1 < t - 0.6) { if (n.t - t > page + 1) break; continue; } B[n.layer].push(n); n._v = n.t; continue; }
       const k = n.spd / travel, v = (n.pos - np[n.layer]) * k; let v1 = v;
       if (n.long) v1 = (n.pos1 - np[n.layer]) * k;
-      if (kind === 'panel') { if (v > 1 || n.t1 < t - 0.4) continue; } else if (Math.min(v, v1) > far) { if (rt.simple === undefined) rt.simple = rt.scrolls.every((c) => c.simple) && N.every((x) => x.spd === 1); if (rt.simple) break; if (!(n.long && n.t < t && n.t1 > t)) continue; } else if (Math.max(v, v1) < -0.35 && !(n.long && n.t1 > t)) continue;
-      n._v = v; vis.push(n);
+      if (kind === 'panel') { if (v > 1 || n.t1 < t - 0.4) continue; } else if (Math.min(v, v1) > far) { if (rt.simple) break; if (!(n.long && n.t < t && n.t1 > t)) continue; } else if (Math.max(v, v1) < -0.35 && !(n.long && n.t1 > t)) continue;
+      if (n.hideTo > t) continue; // 逆走演出で見せている間は、もとのノーツを隠す
+      n._v = v; B[n.layer].push(n);
     }
-    // 奥から手前へ
-    for (let i = vis.length - 1; i >= 0; i--) {
-      const n = vis[i], sty = this.styles.get(n.d.id); if (!n.long || !sty || kind === 'scan' || kind === 'panel') continue;
-      const L = lay[n.layer], o = { hue: L.hue, dxu: L.x, c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: n.dead || n.state === 3 ? 0.3 : t > n.t + 0.12 && !n.holding && n.d.hold !== 'free' && n.d.hold !== 'mash' && !s.judge?.auto && t < n.t1 ? 0.5 : 1 };
-      let al = L.a; if (n.state === 3) al *= clamp(1 - (t - n.hitT) / 0.22, 0, 1); if (al > 0.01) this.body(n, sty, s, np[n.layer], al, o);
+    // 1つのレイヤーの中は奥から手前へ。レイヤーは、番号が大きいほど手前。「帯を手前に」のレイヤーの前で区切って、奥のノーツを先に描く
+    const C = { s, lay, page, beat: rt.timing.tick(t) / 1920 }, flush = (a, b) => {
+      if (kind !== 'panel') { if (kind === 'scan') for (let l = a; l < b; l++) this.scanBodies(B[l], s, lay); else for (let l = a; l < b; l++) for (let i = B[l].length - 1; i >= 0; i--) if (B[l][i].long) this.bodyOf(B[l][i], C); }
+      if (rt.spec.look.sim && s.opts.sim !== false && kind !== 'scan' && kind !== 'panel') this.sims(s, lay, a, b);
+      for (let l = a; l < b; l++) for (let i = B[l].length - 1; i >= 0; i--) this.noteOf(B[l][i], C);
+    };
+    let a = 0; for (let l = 1; l <= nL; l++) if (l === nL || LY[l]?.over) { flush(a, l); a = l; }
+    if (rt.revs?.length && kind !== 'scan') this.ghosts(s, C);
+  }
+  bodyOf(n, { s, lay }) {
+    const sty = this.styles.get(n.d.id), t = s.t, L = lay[n.layer]; if (!sty) return;
+    const o = { hue: L.hue, dxu: L.x, c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: n.dead || n.state === 3 ? 0.3 : t > n.t + 0.12 && !n.holding && n.d.hold !== 'free' && n.d.hold !== 'mash' && !s.judge?.auto && t < n.t1 ? 0.5 : 1 };
+    let al = L.a; if (n.state === 3) al *= clamp(1 - (t - n.hitT) / 0.22, 0, 1); if (al > 0.01) this.body(n, sty, s, this.nowPos[n.layer], al, o);
+  }
+  /** 同時押しの線。レイヤー a〜b-1 のぶん。 */
+  sims(s, lay, a0, b0, list = s.rt.sims, at = null, al0 = 1, kx = 1) {
+    const { stage: st, rt, t, travel } = s, np = this.nowPos, kind = st.st.kind;
+    for (const m of list) {
+      const { a, b } = m; if (a.layer < a0 || a.layer >= b0) continue; if (!at && (a.t < t || a.state || b.state || a.hideTo > t)) continue;
+      const v = (a.pos - (at ? at(a.layer) : np[a.layer])) * (a.spd / travel); if (v > 1 || v < 0) { if (v > 1 && rt.simple && !at) break; continue; } if (a.spd !== b.spd) continue;
+      const f = this.fade(v) * lay[a.layer].a * 0.75 * al0; this.set(SH.LINE, 0, 1.3, 0, 0, WHITE, f);
+      if (kind === 'plane') this.quadP(a.line, st.xpx((a.x + a.w / 2) * kx), st.xpx((b.x + b.w / 2) * kx), v, 3, 0); else { let u0 = (a.x + a.w / 2) * kx, u1 = (b.x + b.w / 2) * kx; if (u1 - u0 > st.st.lanes / 2) { const q = u0 + st.st.lanes; u0 = u1; u1 = q; } this.arc(a.line, u0, u1, st.ringR(v), 3, 0); }
     }
-    if (kind === 'scan') this.scanBodies(vis, s, lay);
-    if (rt.spec.look.sim && s.opts.sim !== false && kind !== 'scan' && kind !== 'panel') for (const m of rt.sims) { const { a, b } = m; if (a.t < t || a.state || b.state) continue; const v = (a.pos - np[a.layer]) * (a.spd / travel); if (v > 1 || v < 0) { if (v > 1 && rt.simple) break; continue; } if (a.spd !== b.spd) continue; const f = this.fade(v) * lay[a.layer].a * 0.75; this.set(SH.LINE, 0, 1.3, 0, 0, WHITE, f); if (kind === 'plane') this.quadP(a.line, st.xpx(a.x + a.w / 2), st.xpx(b.x + b.w / 2), v, 3, 0); else { let u0 = a.x + a.w / 2, u1 = b.x + b.w / 2; if (u1 - u0 > st.st.lanes / 2) { const q = u0 + st.st.lanes; u0 = u1; u1 = q; } this.arc(a.line, u0, u1, st.ringR(v), 3, 0); } }
-    for (let i = vis.length - 1; i >= 0; i--) {
-      const n = vis[i], sty = this.styles.get(n.d.id) || this.styles.values().next().value, L = lay[n.layer], v = n._v; let al = L.a, x = n.x + L.x, w = n.w, dx = 0, dy = 0, rot = 0, size = L.s;
-      if (kind === 'panel') { this.panelNote(n, sty, s, v, al, size); continue; }
-      let V = v; if (kind === 'scan') { V = n.items[0]?.sy ?? 0; al *= smooth(page, page * 0.55, n.t - t); size *= 0.6 + 0.4 * smooth(page, page * 0.35, n.t - t); } else al *= this.fade(v);
-      if (n.ty.move) { const m = n.ty.move; env[0] = v; env[1] = n.t - t; env[2] = n.tick / 1920 - beat; env[3] = n.x; env[4] = n.w; env[5] = n.i; env[6] = t; env[7] = beat; env[8] = n.rnd; env[9] = n.val; if (m.x) x += m.x(env); if (m.y) dy -= m.y(env) * st.noteH; if (m.s) size *= Math.max(0, m.s(env)); if (m.r) rot = m.r(env); if (m.a) al *= clamp(m.a(env), 0, 1); }
-      const o = { size, hue: L.hue, dx, dy, rot, dir: n.dir ?? (n.d.dir === 'any' ? null : { up: -90, down: 90, left: 180, right: 0 }[n.d.dir] ?? null), c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1 };
-      if (n.long) {
-        const E = n.items, tl = sty.l;
-        for (const it of E) if (((it.kind === 'relay' && !it.hide) || (it.kind === 'tail' && tl.tail !== 'none')) && it.t > t && !(it.done && it.tier !== 0)) { const vv = kind === 'scan' ? it.sy : (n.ty && this.posAt(rt, n, it.t) - np[n.layer]) * (n.spd / travel); if (kind !== 'scan' && (vv > 1.02 || vv < -0.1)) continue; const f = (kind === 'scan' ? al : L.a * this.fade(vv)); if (f < 0.02) continue; if (it.kind === 'relay') this.relay(n.line, sty, it, vv, f, o); else this.head(n.line, tl.tail === 'flick' ? { ...sty, l: { ...tl, icon: 'flick', core: 'line' }, c: this.flickC || (this.flickC = this.ink('#ff3d9a')), c2: this.ink('#b01560') } : { ...sty, l: { ...tl, icon: 'none', glow: tl.glow * 0.5 } }, it.x + L.x, it.w, vv, f, { ...o, dir: it.dir === 'any' ? null : typeof it.dir === 'number' ? it.dir : { up: -90, down: 90, left: 180, right: 0 }[it.dir] ?? null }); }
-        if (t >= n.t && t < n.t1 && kind !== 'scan') { if (n.holding || s.judge?.auto) { sampleAt(n.S, t, S2); this.head(n.line, sty, S2[0] + L.x, S2[1], 0, L.a, { ...o, size: size * (1.05 + 0.08 * Math.sin(this.time * 30)) }); } else if (n.state === 0) this.head(n.line, sty, x, w, V, al, { ...o, dim: clamp(1 + v * 6, 0, 1) }); continue; }
-        if (n.state !== 0 && kind !== 'scan') continue; if (n.state !== 0 && t > n.t) continue;
+  }
+  /** ノーツごとの「動き(式)」。{x, dx, dy, size, rot, al} を書きかえる。 */
+  moved(n, ty, v, dt, db, beat, t, o) {
+    const m = ty.move, env = (this.env ||= new Float64Array(MOVE_VARS.length)); env[0] = v; env[1] = dt; env[2] = db; env[3] = n.x; env[4] = n.w; env[5] = n.i; env[6] = t; env[7] = beat; env[8] = n.rnd; env[9] = n.val;
+    if (m.x) o.x += m.x(env); if (m.y) o.dy -= m.y(env) * this.st.noteH; if (m.s) o.size *= Math.max(0, m.s(env)); if (m.r) o.rot = m.r(env); if (m.a) o.al *= clamp(m.a(env), 0, 1);
+  }
+  dirOf(d, v) { return typeof v === 'number' ? v : v && v !== 'any' ? { up: -90, down: 90, left: 180, right: 0 }[v] ?? null : d && d.dir !== 'any' ? { up: -90, down: 90, left: 180, right: 0 }[d.dir] ?? null : null; }
+  noteOf(n, C) {
+    const { s, lay, page, beat } = C, { stage: st, t, travel } = s, kind = st.st.kind, np = this.nowPos, own = this.styles.get(n.d.id) || this.styles.values().next().value, sty = !n.hty ? null : n.hty.def === n.d ? own : this.styles.get(n.hty.id) || own, L = lay[n.layer], v = n._v;
+    if (kind === 'panel') { this.panelNote(n, own, s, v, L.a, L.s); return; }
+    const q = { x: n.x + L.x, dx: 0, dy: 0, size: L.s, rot: 0, al: L.a }; let V = v;
+    if (kind === 'scan') { V = n.sy; q.al *= smooth(page, page * 0.55, n.t - t); q.size *= 0.6 + 0.4 * smooth(page, page * 0.35, n.t - t); } else q.al *= this.fade(v);
+    if (n.hty?.move) this.moved(n, n.hty, v, n.t - t, n.tick / 1920 - beat, beat, t, q);
+    const o = { size: q.size, hue: L.hue, dx: q.dx, dy: q.dy, rot: q.rot, dir: this.dirOf(n.hd, n.dir), c: sty?.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1, jl: n.jl, jr: n.jr }; let al = q.al;
+    if (n.long) {
+      this.ends(n, own, s, L, o, al, (tt) => (this.posAt(s.rt, n, tt) - np[n.layer]) * (n.spd / travel), t);
+      if (t >= n.t && t < n.t1 && kind !== 'scan') {
+        if (!sty) return; if (n.holding || s.judge?.auto) { sampleAt(n.S, t, S2); this.head(n.line, n.state === 0 ? sty : own, S2[0] + L.x, S2[1], 0, L.a, { ...o, jl: 0, jr: 0, c: own.l.laneColor ? o.c || this.laneC[Math.floor(n.x)] : null, size: q.size * (1.05 + 0.08 * Math.sin(this.time * 30)) }); } else if (n.state === 0) this.head(n.line, sty, q.x, n.w, V, al, { ...o, dim: clamp(1 + v * 6, 0, 1) }); return;
       }
-      if (n.state === 3) { al *= clamp(1 - (t - n.hitT) / 0.2, 0, 1) * 0.35; } else if (v < 0 && kind === 'plane') al *= clamp(1 + v * 4, 0, 1);
-      if (al < 0.01) continue; this.head(n.line, sty, x, w, V, al, o);
+      if (n.state !== 0 && kind !== 'scan') return; if (n.state !== 0 && t > n.t) return;
+    }
+    if (!sty) return;
+    if (n.state === 3) { al *= clamp(1 - (t - n.hitT) / 0.2, 0, 1) * 0.35; } else if (v < 0 && kind === 'plane') al *= clamp(1 + v * 4, 0, 1);
+    if (al < 0.01) return; this.head(n.line, sty, q.x, n.w, V, al, o);
+  }
+  /** 長いノーツの中継点と終わり。at(秒) は今の距離、from より前のものは描かない。 */
+  ends(n, own, s, L, o, al, at, from, k = 1, a0 = 1) {
+    const kind = this.st.st.kind, tl = own.l, put = (it, sty, extra) => { const vv = kind === 'scan' ? it.sy : at(it.t); if (kind !== 'scan' && (vv > 1.02 || vv < (k === 1 && a0 === 1 ? -0.1 : 0))) return; const f = (kind === 'scan' ? al : L.a * this.fade(vv)) * a0; if (f < 0.02) return; if (it.kind === 'relay') this.relay(n.line, own, k === 1 ? it : { ...it, x: it.x * k, w: it.w * k }, vv, f, o); else this.head(n.line, sty, it.x * k + L.x, it.w * k, vv, f, { ...o, jl: it.jl, jr: it.jr, ...extra }); };
+    for (const it of n.items) {
+      if (!(it.t > from) || (it.done && it.tier !== 0 && a0 === 1)) continue; if (it.kind === 'relay') { if (!it.hide) put(it); continue; } if (it.kind !== 'tail') continue;
+      if (it.d !== n.d) { const y = this.styles.get(it.d.id); if (y) put(it, y, { c: y.l.laneColor ? this.laneC[Math.floor(it.x)] : null, dir: this.dirOf(it.d, it.dir) }); } else if (tl.tail !== 'none') put(it, tl.tail === 'flick' ? { ...own, l: { ...tl, icon: 'flick', core: 'line' }, c: this.flickC, c2: this.flickC2 } : { ...own, l: { ...tl, icon: 'none', glow: tl.glow * 0.5 } }, { dir: this.dirOf(null, it.dir) });
+    }
+    if (n.tail && n.td && (n.td.trig === 'none' || n.td.trig === 'avoid') && n.t1 > from) { const y = this.styles.get(n.td.id); if (y) put({ ...n.tail, sy: n.sy }, y, { c: null }); }
+  }
+  /** 逆走演出。区間のノーツを、判定線から奥へ向かって流す。判定はしない。 */
+  ghosts(s, C) {
+    const { stage: st, rt, t, travel } = s, main = this.spec, kind = st.st.kind;
+    for (const r of rt.revs) {
+      if (t < r.t0 || t >= r.t1 + 0.14) continue; const now = (l) => r.lay[l].b - (rt.scrolls[l].pos(Math.min(t, r.lay[l].t1)) - r.lay[l].p0), fade = (l) => (t < r.lay[l].t1 ? 1 : r.gap > 0.04 ? clamp(1 - (t - r.lay[l].t1) / 0.14, 0, 1) : 0) * r.alpha;
+      if (r.src.spec !== main) this.setSpec(r.src.spec); const s2 = { ...s, rt: r.src };
+      for (let i = r.notes.length - 1; i >= 0; i--) { const n = r.notes[i], a = fade(n.layer), sty = this.styles.get(n.d.id), L = C.lay[n.layer]; if (!n.long || !sty || a < 0.01 || kind === 'panel') continue; const p = now(n.layer); this.body(n, sty, s2, p, L.a * a, { hue: L.hue, dxu: L.x, c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, clip: [Math.max(p, r.lay[n.layer].a), r.lay[n.layer].b], k: r.k }); }
+      if (r.src.spec.look.sim && s.opts.sim !== false && kind !== 'panel') this.sims(s2, C.lay, 0, 1e9, r.sims, now, fade(0), r.k);
+      for (let i = r.notes.length - 1; i >= 0; i--) {
+        const n = r.notes[i], a = fade(n.layer), own = this.styles.get(n.d.id), L = C.lay[n.layer]; if (!own || a < 0.01) continue; const p = now(n.layer), at = (tt) => { const q = r.src.scrolls[n.layer].pos(tt); return q > r.lay[n.layer].b + 1e-6 ? 9 : (q - p) * (n.spd / travel); }, v = at(n.t);
+        const sty = !n.hty ? null : n.hty.def === n.d ? own : this.styles.get(n.hty.id), q = { x: n.x * r.k + L.x, dx: 0, dy: 0, size: L.s, rot: 0, al: L.a * a * this.fade(v) * smooth(-0.004, 0.02, v) };
+        const o = { size: L.s, hue: L.hue, dx: 0, dy: 0, rot: 0, dir: this.dirOf(n.hd, n.dir), c: own.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1, jl: n.jl, jr: n.jr };
+        if (n.long) this.ends(n, own, s2, L, o, q.al, at, -Infinity, r.k, a * 0.9999); if (!sty || v < 0 || v > 1.02) continue; if (kind === 'panel') { this.panelNote({ ...n, state: 0, long: false }, own, s2, v, L.a * a, L.s); continue; }
+        if (n.hty.move) { this.moved(n, n.hty, v, v * travel, v * travel, C.beat, t, q); Object.assign(o, { size: q.size, dx: q.dx, dy: q.dy, rot: q.rot }); } this.head(n.line, sty, q.x, n.w * r.k, v, q.al, o);
+      }
+      if (r.src.spec !== main) this.setSpec(main);
     }
   }
   posAt(rt, n, t) { return rt.scrolls[n.layer].pos(t); }
   relay(line, sty, it, v, al, o) {
-    const k = sty.l.relay; if (k === 'none') return; const st = this.st, r = st.noteH * 0.34 * o.size; let X, Y, W = 1;
+    const k = sty.l.relay; if (k === 'none') return; const st = this.st, r = st.noteH * 0.34 * o.size * (sty.l.relayS ?? 1); let X, Y, W = 1;
     if (st.st.kind === 'ring') { const a = (st.st.ringStart + (st.st.ringSweep * (it.x + it.w / 2)) / st.st.lanes) * RAD, R = st.ringR(v); X = R * Math.cos(a); Y = R * Math.sin(a); } else if (st.st.kind === 'scan') { X = st.xpx(it.x + it.w / 2); Y = lerp(st.top, st.bot, v); } else { X = st.xpx(it.x + it.w / 2); Y = -(1 + st.k) * st.H * v; W = st.wv(v); }
-    if (k === 'bar' && st.st.kind === 'plane') { const h2 = Math.max(1.5, r * 0.32); this.set(SH.BOX, 0, h2, 0, 0.3, WHITE, al); this.quadP(line, st.xpx(it.x) + 2, st.xpx(it.x + it.w) - 2, v, h2, 4); return; }
+    if (k === 'bar' && st.st.kind === 'plane' && it.w > 0.01) { const h2 = Math.max(1.5, r * 0.32); this.set(SH.BOX, 0, h2, 0, 0.3, WHITE, al); { const a = st.xpx(it.x) + 2, b = st.xpx(it.x + it.w) - 2, m = (a + b) / 2, e = Math.max(3, (b - a) / 2); this.quadP(line, m - e, m + e, v, h2, 4); } return; }
     this.set({ dot: SH.CIRCLE, star: SH.STAR, ring: SH.RING }[k] || SH.DIAMOND, 0, k === 'ring' ? r * 0.18 : 0, 0.9, 0.4, sty.c, al, WHITE); this.quadL(line, X, Y, W, r, r, padOf(r) * 0.6);
   }
   scanBodies(vis, s, lay) {
@@ -358,9 +427,9 @@ export class Renderer {
 
   // ---- 効果 ----
   /** 判定が出た場所に効果を出す。 */
-  hit(n, it, tier, t, x = it.x, w = it.w) {
-    const sty = this.styles.get(n.d.id), T = this.tiers[tier], F = FX[n.d.fx]; if (!sty || !F) return;
-    this.fxs.push({ line: n.line, x, w, t0: this.time, tier, top: tier === 0, c: sty.c, k: n.d.fx, F, s: n.d.fxSize * (it.kind === 'tick' ? 0.45 : it.kind === 'relay' ? 0.7 : 1), small: it.bin, sy: it.sy, tc: T.c, rnd: Math.random() * 50 });
+  hit(n, it, tier, t, q = null) {
+    if (q) this.use(q); const d = it.d || n.d, x = it.x, w = it.w, sty = this.styles.get(d.id) || this.styles.get(n.d.id), T = this.tiers[tier], F = FX[d.fx]; if (!sty || !F) return;
+    this.fxs.push({ q: q?.rt || null, line: n.line, x, w, t0: this.time, tier, top: tier === 0, c: sty.c, k: d.fx, F, s: d.fxSize * (it.kind === 'tick' ? 0.45 : it.kind === 'relay' ? 0.7 : 1), small: it.bin, sy: it.sy, tc: T.c, rnd: Math.random() * 50 });
     if (this.fxs.length > 70) this.fxs.shift();
     if (this.quality < 1 || tier > 1 || !F.p) return;
     const p = this.where(n.line, x + w / 2, it.sy); if (!p) return; const [m, shape, spd, g, life, size, spin = 0, up = 1] = F.p;
@@ -369,35 +438,37 @@ export class Renderer {
   }
   where(line, u, sy) { const st = this.st; if (!st) return null; const k = st.st.kind; st.project(line, u, k === 'scan' ? sy : 0, 0, P); return [P[0] / P[2], P[1] / P[2]]; }
   effects(s) {
-    const st = this.st, dt = s.dt, kind = st.st.kind; let k = 0;
+    const st = this.st, dt = s.dt, kind = st.st.kind;
     for (const f of this.fxs) {
-      const a = this.time - f.t0; if (a > 0.5) continue; this.fxs[k++] = f; const p = a / (f.small ? 0.24 : 0.34); if (p >= 1) continue;
+      if (f.q && f.q !== s.rt) continue; const a = this.time - f.t0, p = a / (f.small ? 0.24 : 0.34); if (p >= 1) continue;
       const q = 1 - p, eo = 1 - q * q * q, col = f.c; let X, Y = 0, hw, hh = st.noteH * 0.5, rot = 0;
       if (kind === 'plane') { X = st.xpx(f.x + f.w / 2); hw = ((st.lx(f.x + f.w) - st.lx(f.x)) * st.cross * st.laneMul) / 2; } else if (kind === 'ring') { const an = (st.st.ringStart + (st.st.ringSweep * (f.x + f.w / 2)) / st.st.lanes) * RAD; X = Math.cos(an) * st.rad; Y = Math.sin(an) * st.rad; hw = hh; rot = an + Math.PI / 2; } else if (kind === 'panel') { const c = st.cellPos(f.x); X = c[0]; Y = c[1]; hw = hh; } else { X = st.xpx(f.x + f.w / 2); Y = lerp(st.top, st.bot, f.sy); hw = hh; }
       const S = f.s, bar = kind === 'plane', hot = f.top ? [lerp(col[0], 1, 0.4), lerp(col[1], 1, 0.4), lerp(col[2], 1, 0.4)] : col, F = f.F, L = f.line, Q = (sh, add, a1, b1, c1, c, al, x, y, w, h, pad = 0, ro = rot, cc = c) => { this.set(sh, add, a1, b1, c1, c, al, cc); this.quadL(L, x, y, 1, w, h, pad, ro); };
       if (bar && !f.small && F.beam) { const PH = st.R.h * F.beam * S; Q(SH.BEAM, 0.9, 1.7, 0.25, 0, hot, F.beamA * q * q, X, -PH / 2, hw * (1 + 0.05 * eo), PH / 2); }
       F.draw?.({ f, p, q, eo, a, X, Y, hw, hh, S, bar, col, hot, Q, C: this.C, u: st.cross / 700 + 0.4, bh: bar ? 0.42 : 1, small: f.small });
     }
-    this.fxs.length = k;
     // つかんでいる間の火花
     if (s.judge && this.quality >= 1 && !s.paused) for (const n of s.judge.longs || []) if (n.holding && n.S) { if (Math.random() < dt * 38 && this.parts.length < 400) { sampleAt(n.S, s.t, S2); const p = this.where(n.line, S2[0] + S2[1] * Math.random(), kind === 'scan' ? s.scanY : 0); const c = this.styles.get(n.d.id)?.c || WHITE; if (p) this.parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 120, vy: -160 - Math.random() * 260, t: 0, l: 0.3 + Math.random() * 0.25, r: 1.5 + Math.random() * 2.2, c: Math.random() < 0.4 ? WHITE : c }); } }
-    k = 0;
+  }
+  /** 飛び散る粒。画面の座標で動くので、区間に関係なく1回だけ描く。 */
+  particles({ dt }) {
+    let k = 0;
     for (const p of this.parts) { p.t += dt; if (p.t >= p.l) continue; this.parts[k++] = p; p.vy += (p.g ?? 900) * dt; p.x += p.vx * dt; p.y += p.vy * dt; const q = 1 - p.t / p.l; if (p.sh === undefined) { const r = p.r * (0.4 + q) + 2; this.set(SH.DOT, 0.9, 0.25, 0, 0, p.c, q); this.quadS(p.x, p.y, r, r); continue; } p.a += p.s * dt; const al = Math.min(1, q * 2.2), fl = p.sh === SH.PETAL || p.sh === SH.BOX ? 0.35 + 0.65 * Math.abs(Math.cos(p.a * 1.7 + p.r)) : 1; if (p.sh === SH.PETAL) this.set(SH.PETAL, 0, 0, 0, 0, [lerp(p.c[0], 1, 0.35), lerp(p.c[1], 1, 0.35), lerp(p.c[2], 1, 0.35)], al, p.c); else if (p.sh === SH.RING) this.set(SH.RING, 0.4, p.r * 0.14, 0, 0, p.c, al); else if (p.sh === SH.GLYPH) { this.text('♪', p.x, p.y, p.r * 3.4, { c: p.c, a: al, res: 40 }); continue; } else this.set(p.sh, 0.5, 0, 0, 0.3, p.c, al); this.quadS(p.x, p.y, p.r, p.r * fl, p.sh === SH.PETAL || p.sh === SH.RING ? 2 : padOf(p.r * fl), p.a); }
     this.parts.length = k;
   }
   /** 判定文字を出す。 */
   judgeText(tier, dt, show, at = null) {
-    if (this.spec.hud.judgeAt === 'note' && at) { this.jts.push({ tier, dt, t0: this.time, fs: show, at }); if (this.jts.length > 24) this.jts.shift(); } else this.jt = { tier, dt, t0: this.time, fs: show };
+    if (this.spec.hud.judgeAt === 'note' && at) { this.jts.push({ tr: this.tiers[tier], miss: tier === this.tiers.length - 1, tier, dt, t0: this.time, fs: show, at }); if (this.jts.length > 24) this.jts.shift(); } else this.jt = { tr: this.tiers[tier], miss: tier === this.tiers.length - 1, tier, dt, t0: this.time, fs: show };
   }
 
   /** コンボ数。ノーツの邪魔をしないよう、ノーツより奥に描く。 */
   comboHud(s) {
     const st = this.st, H = s.rt.spec.hud, sc = s.score, R = st.R, o = s.opts, u = Math.min(R.w, R.h) / 390, big = Math.min(1.5, Math.max(0.8, u)), T = this.time;
     if (!sc) return;
-    const ring = st.st.kind === 'ring', cx = ring ? st.ax : lerp(R.x, R.x + R.w, H.comboX) + (st.vert && H.comboX === 0.5 ? st.ax - (R.x + R.w / 2) : 0), cy = ring ? st.ay - st.rad * 0.14 : R.y + R.h * (H.comboY + (o.comboY || 0));
+    const ring = st.st.kind === 'ring', big0 = 56 * big * H.comboS * (o.comboS || 1), cx = clamp((ring ? st.ax : lerp(R.x, R.x + R.w, H.comboX) + (st.vert && H.comboX === 0.5 ? st.ax - (R.x + R.w / 2) : 0)) + R.w * (o.comboX || 0), R.x + big0 * 0.9, R.x + R.w - big0 * 0.9), cy = ring ? st.ay - st.rad * 0.14 + R.h * (o.comboY || 0) : R.y + R.h * (H.comboY + (o.comboY || 0));
     const co = sc.combo;
     if (co !== this.lastCombo) { if (co > (this.lastCombo || 0)) this.comboT = T; this.lastCombo = co; }
-    if (co >= 3 && o.combo !== false) { const a = Math.max(0, 1 - (T - this.comboT) / 0.12), px = (st.portrait ? 60 : 56) * big * H.comboS * (o.comboS || 1) * (1 + a * (H.judgeFx === 'split' ? 0.1 : 0.2)), al = (o.comboA ?? 0.8); this.digits(co, cx, cy, px, { d: H.judgeFx === 'split' ? a * 5 : 0, a: al, c: sc.allTop ? [1, 0.95, 0.62] : WHITE }); this.text('COMBO', cx, cy + px * 0.72, 13 * big * H.comboS, { a: al * 0.85, res: 24 }); }
+    if (co >= 3 && o.combo !== false) { const a = Math.max(0, 1 - (T - this.comboT) / 0.12), px = (st.portrait ? 60 : 56) * big * H.comboS * (o.comboS || 1) * (1 + a * (H.judgeFx === 'split' ? 0.1 : 0.2)), al = (o.comboA ?? 0.8); this.digits(co, cx, cy, px, { d: H.judgeFx === 'split' ? a * 5 : 0, a: al, c: this.comboC || (sc.allTop ? [1, 0.95, 0.62] : WHITE) }); this.text('COMBO', cx, cy + px * 0.72, 13 * big * H.comboS * (o.comboS || 1), { a: al * 0.85, res: 24, c: this.comboC || WHITE }); }
   }
   hud(s, beat) {
     const st = this.st, H = s.rt.spec.hud, sc = s.score, R = st.R, o = s.opts, big = Math.min(1.5, Math.max(0.8, Math.min(R.w, R.h) / 390)), T = this.time, ring = st.st.kind === 'ring';
@@ -405,7 +476,7 @@ export class Renderer {
     for (const j of this.jt ? [this.jt, ...this.jts] : this.jts) {
       const a = T - j.t0, L = 0.55;
       if (a < L) {
-        const tr = this.tiers[j.tier], miss = j.tier === this.tiers.length - 1, jx = j.at ? j.at[0] : ring ? st.ax : R.x + R.w * H.judgeX + (st.vert && H.judgeX === 0.5 ? st.ax - (R.x + R.w / 2) : 0), jy = j.at ? j.at[1] : ring ? st.ay + st.rad * 0.42 : R.y + R.h * (H.judgeY + (o.judgeY || 0)), k = 1 + 0.16 * Math.max(0, 1 - a / 0.08), px = (j.at ? 20 : 30) * big * H.judgeS * (o.judgeS || 1) * k, al = clamp((L - a) / 0.18, 0, 1), base = miss ? 0 : [0, 1.6, 4, 7.5, 9, 10][Math.min(5, j.tier)] * big, d = base + (miss ? 0 : Math.max(0, 1 - a / 0.07) * 9 * big), y = miss ? jy + a * 14 : jy;
+        const { tr, miss } = j, jx = j.at ? j.at[0] : (ring ? st.ax : R.x + R.w * H.judgeX + (st.vert && H.judgeX === 0.5 ? st.ax - (R.x + R.w / 2) : 0)) + R.w * (o.judgeX || 0), jy = j.at ? j.at[1] : ring ? st.ay + st.rad * 0.42 : R.y + R.h * (H.judgeY + (o.judgeY || 0)), k = 1 + 0.16 * Math.max(0, 1 - a / 0.08), px = (j.at ? 20 : 30) * big * H.judgeS * (o.judgeS || 1) * k, al = clamp((L - a) / 0.18, 0, 1), base = miss ? 0 : [0, 1.6, 4, 7.5, 9, 10][Math.min(5, j.tier)] * big, d = base + (miss ? 0 : Math.max(0, 1 - a / 0.07) * 9 * big), y = miss ? jy + a * 14 : jy;
         const st0 = H.judgeFx, K = 1 - Math.min(1, a / 0.11), e3 = K * K * K, x = st0 === 'slide' ? jx + e3 * 90 * big * (j.dt < 0 ? -1 : 1) : jx, p1 = st0 === 'stamp' ? px * (1 + e3 * 1.1) : st0 === 'pop' ? px * (1 + 0.22 * Math.sin(Math.min(1, a / 0.13) * Math.PI)) : px, A = st0 === 'stamp' || st0 === 'slide' ? al * (1 - e3 * 0.8) : al;
         if (st0 === 'split' && d > 0.4) { const sg = j.dt < 0 ? 1 : -1; this.text(tr.name, jx - d * sg, y, px, { c: this.C[0], a: al * 0.85, add: 1, res: 46 }); this.text(tr.name, jx + d * sg, y + d * 0.35, px, { c: this.C[1], a: al * 0.85, add: 1, res: 46 }); }
         if (st0 === 'glow' && !miss) for (const [q, w] of [[1.06, 0.5], [1.14, 0.3], [1.26, 0.16]]) this.text(tr.name, x, y, p1 * q, { c: tr.c, a: A * w, add: 1, res: 46 });
@@ -418,16 +489,16 @@ export class Renderer {
     if (H.score && o.score !== false) {
       const v = sc.score, str = String(v).padStart(String(sc.spec.score.max).length, '0'), px = 23 * Math.min(1.25, big);
       let lead = str.length - String(v).length; const adv = this.atlas.text('0', 34 * this.dpr, this.nf).adv * (px / this.atlas.text('0', 34 * this.dpr, this.nf).px) * 0.98; let X = ex - adv * str.length * al;
-      for (const c of str) { this.text(c, X + adv / 2, top + px * 0.55, px, { a: lead-- > 0 ? 0.28 : 1, res: 34 }); X += adv; }
+      for (const c of str) { this.text(c, X + adv / 2, top + px * 0.55, px, { a: lead-- > 0 ? 0.28 : 1, res: 34, c: this.scoreC }); X += adv; }
       const sw = adv * str.length;
-      if (H.life && sc.spec.life.on) { const lw = sw, lh = 5, ly = top + px * 1.25 + 4, lx = ex - sw * al, r = clamp(sc.life / sc.spec.life.max, 0, 1), cl = sc.spec.life.clear / sc.spec.life.max; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.2); this.quadS(lx + lw / 2, ly, lw / 2, lh / 2); const c = r < 0.25 ? this.C[1] : r >= cl ? this.C[0] : this.C[2]; this.set(SH.QUAD, 0, 0, 0, 0, c, 1); if (r > 0) this.quadS(lx + (lw * r) / 2, ly, (lw * r) / 2, lh / 2); if (cl > 0.05 && cl < 1) { this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 1); this.quadS(lx + lw * cl, ly, 1, lh); } }
+      if (H.life && sc.spec.life.on) { const lw = sw, lh = 5, ly = top + px * 1.25 + 4, lx = ex - sw * al, r = clamp(sc.life / sc.spec.life.max, 0, 1), cl = sc.spec.life.clear / sc.spec.life.max; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.2); this.quadS(lx + lw / 2, ly, lw / 2, lh / 2); const c = this.lifeC || (r < 0.25 ? this.C[1] : r >= cl ? this.C[0] : this.C[2]); this.set(SH.QUAD, 0, 0, 0, 0, c, 1); if (r > 0) this.quadS(lx + (lw * r) / 2, ly, (lw * r) / 2, lh / 2); if (cl > 0.05 && cl < 1) { this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 1); this.quadS(lx + lw * cl, ly, 1, lh); } }
     }
     if (s.progress != null) { const y = R.y + 1.5; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.16); this.quadS(R.x + R.w / 2, y, R.w / 2, 1.5); this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.9); const pw = R.w * clamp(s.progress, 0, 1); if (pw > 0) this.quadS(R.x + pw / 2, y, pw / 2, 1.5); }
     if (s.banner) { const a = T - (this.bnT ??= T), k = Math.min(1, a / 0.16), px = Math.min(R.w * 0.105, 74 * big); this.set(SH.QUAD, 0, 0, 0, 0, [0, 0, 0], 0.55 * k); this.quadS(R.x + R.w / 2, R.y + R.h * 0.45, R.w / 2, px * 0.95 * k); this.plates(s.banner, R.x + R.w / 2, R.y + R.h * 0.45, px * (1.25 - 0.25 * k), 26 * (1 - k) + 1.5, { a: k, res: 64 }); } else this.bnT = null;
     if (s.label) this.text(s.label, right ? ex : ex, top + 56 * Math.min(1.25, big), 12, { align: al, a: 0.7, res: 24 });
   }
   /** 今のソフラン位置を先に計算しておく。 */
-  prepare(s) { this.nowPos = s.rt.scrolls.map((c) => c.pos(s.t)); this.beatN = s.rt.timing.tick(s.t) / 1920; }
+  prepare(s) { for (const q of s.segs || [s]) q.np = q.rt.scrolls.map((c) => c.pos(s.t)); }
 
   /** レーンの奥が集まる点(画面座標)。背景の奥行きをそろえる。 */
   vanish(st) { const [w, h] = this.css; if (!st || st.st.kind !== 'plane' || !st.vert || st.k < 0.5) return [st?.ax ?? w / 2, st?.st.kind === 'ring' ? st.ay : h * 0.36]; const v = 1e5; st.loc(0, 0, -(1 + st.k) * st.H * v, 1 + st.k * v, P); return [clamp(P[0] / P[2], -w, w * 2), clamp(P[1] / P[2], 0, h * 0.5)]; }

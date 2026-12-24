@@ -7,6 +7,7 @@ import { Timing } from '../core/timing.js';
 import { ENV, ask, get, setting } from './store.js';
 import { G } from './gfx.js';
 import { html } from './kit.js';
+import { POLICY_AT, Privacy, Terms } from './policy.js';
 
 const bufs = new Map(); // key → {buffer, head}
 const MARK = 0.10027, HEAD = 0.25;
@@ -26,8 +27,8 @@ export const forgetBuffer = (id) => bufs.delete('f:' + id);
 
 /** YouTube を初めて使う前の確認(API の規約で必要)。 */
 export async function consentYT() {
-  if (get().settings.consentYT) return true;
-  const ok = await ask({ title: 'YouTubeの曲を再生します', ok: '同意して続ける', cancel: 'やめる', body: () => html`<div><p>このゲームは YouTube API サービス(公式の埋め込みプレイヤー)を使って曲を流します。続けると、<a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 利用規約</a>に同意したことになります。</p><p>プレイヤーを表示すると、視聴に必要な情報が Google に送られます。扱いは <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google プライバシーポリシー</a>のとおりです。このゲーム自身は、あなたの情報をどこにも送りません。記録と設定は、この端末の中だけに保存します。</p><p>曲は、権利者が公開している公式の動画を使ってください。</p></div>` });
+  if (get().settings.consentYT >= POLICY_AT) return true;
+  const ok = await ask({ title: 'YouTubeの曲を再生します', ok: '同意して続ける', cancel: 'やめる', body: () => html`<div><p>このゲームは YouTube API サービス(公式の埋め込みプレイヤー)を使って曲を流します。続けると、<a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 利用規約</a>に同意したことになります。</p><p>プレイヤーを表示すると、視聴に必要な情報が Google に送られます。扱いは <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google プライバシーポリシー</a>のとおりです。このゲーム自身は、あなたの情報をどこにも送りません。記録と設定は、この端末の中だけに保存します。</p><p>曲は、権利者が公開している公式の動画を使ってください。</p><details class="gp pol"><summary>このゲームの利用規約とプライバシーポリシー</summary><${Terms} /><${Privacy} /></details><p>「同意して続ける」を押すと、上の規約とプライバシーポリシーに同意したことになります。</p></div>` });
   if (ok) setting({ consentYT: Date.now() }); return !!ok;
 }
 

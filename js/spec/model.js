@@ -27,9 +27,9 @@ export const D_NOTE = {
   trig: 'press', dir: 'any', dirRule: 'free', fingers: 1,
   win: 1, winCustom: null, best: false, area: null,
   w: 3, weight: 1, life: 1, combo: true,
-  hold: 'follow', tick: 0.5, tickWeight: 0.2, grace: 120, tail: 'keep', tailDir: 'any', tailWin: 2, bodyArea: 0.7, relay: true, mashRate: 8,
+  hold: 'follow', tick: 0.5, tickWeight: 0.2, grace: 120, tail: 'keep', tailDir: 'any', tailWin: 2, bodyArea: 0.7, relay: true, mashRate: 8, headAs: '', tailAs: '',
   look: {
-    shape: 'bar', surf: 'gloss', color: '#23c8ff', color2: '', h: 1, round: 0.35, edge: 0.85, core: 'line', glow: 0.5, icon: 'none', img: null,
+    shape: 'bar', surf: 'gloss', color: '#23c8ff', color2: '', h: 1, round: 0.35, edge: 0.85, core: 'line', glow: 0.5, icon: 'none', img: null, iconS: 1, coreS: 1, relayS: 1,
     body: { color: '', alpha: 0.42, edge: 0.9, w: 1, style: 'flat' }, relay: 'diamond', tail: 'bar',
   },
   se: 'tap', seTail: 'release', seTick: 'tick', fx: 'burst', fxSize: 1,
@@ -60,12 +60,12 @@ export const D_SPEC = {
   life: { on: true, max: 100, init: 100, clear: 1, dead: 'go' },
   look: {
     theme: 'light', bg: 'gate', bgImg: null, bright: 0.6, c1: '#2f9bff', c2: '#ff4f93', c3: '#ffd21f',
-    lane: '#050814', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true,
+    lane: '#050814', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true, gap: 1,
   },
   hud: { comboX: 0.5, comboY: 0.36, comboS: 1, judgeX: 0.5, judgeY: 0.6, judgeS: 1, judgeAt: 'fixed', score: true, life: true, fastSlow: true, font: 'auto', judgeFx: 'pop' },
   speed: { def: 10, base: 5, bpm: false },
   keys: [], keyFlick: true,
-  sounds: [],
+  sounds: [], rules: '',
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -74,6 +74,16 @@ const num = (v, d, a = -1e9, b = 1e9) => (isNum(v) ? clamp(v, a, b) : d);
 const str = (v, d = '', n = 200) => (typeof v === 'string' ? v.slice(0, n) : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 export const dataUrl = (v, kind) => (typeof v === 'string' && v.startsWith(`data:${kind}/`) && !v.startsWith('data:image/svg') ? v : null);
+
+/** 譜面だけが持つ特別な演出。#spec=途中で別の仕様に変える、#rev=指定した区間を逆走で見せる */
+export const SPEC_EV = '#spec', REV_EV = '#rev';
+/** 仕様が変わるときの見せ方。 */
+export const SPEC_FX = [['morph', '変形する'], ['slide', '横へ流れる'], ['zoom', '奥から迫る'], ['flip', '裏返る'], ['drop', '落ちて入れ替わる'], ['spin', '回りながら'], ['glitch', 'ノイズで切り替わる'], ['cut', '一瞬で']];
+/** 長いノーツの始点・終点を変えるときの特別な値。なし / 種類どおり。それ以外はノーツ種類の id。 */
+export const END_NONE = '-', END_SELF = '=';
+export const LAYER_COLORS = ['#7fb2ff', '#ff8fb3', '#ffd45e', '#6fe3a5', '#c79bff', '#ff9d5c', '#5fdcec', '#d6e36b'];
+export const normLayer = (l, i) => ({ name: str(l?.name, i ? `レイヤー${i + 1}` : 'メイン', 30) || `レイヤー${i + 1}`, ...(hex(l?.color, '') ? { color: l.color } : {}), ...(isNum(l?.alpha) && l.alpha !== 1 ? { alpha: clamp(l.alpha, 0, 1) } : {}), ...(isNum(l?.speed) && l.speed !== 1 ? { speed: clamp(l.speed, -10, 10) } : {}), ...(l?.over ? { over: true } : {}), ...(l?.hide ? { hide: true } : {}), ...(l?.lock ? { lock: true } : {}) });
+export const layerColor = (l, i) => l?.color || LAYER_COLORS[i % LAYER_COLORS.length];
 
 /** 中継点の種類。なし=見える中継点、hide=見えないが判定はある、shape=曲げるだけで判定しない、on=道のりを変えずに線の上へ乗せる */
 export const RELAYS = ['hide', 'shape', 'on'];
@@ -102,7 +112,8 @@ export function normNote(n) {
   r.look.shape = oneOf(r.look.shape, SHAPES, 'bar'); r.look.surf = oneOf(r.look.surf, SURFS.map((q) => q[0]), 'gloss');
   r.look.color = hex(r.look.color, '#23c8ff'); r.look.color2 = hex(r.look.color2, ''); r.look.img = dataUrl(r.look.img, 'image');
   r.look.body.color = hex(r.look.body.color, '');
-  for (const k of ['h', 'glow', 'edge', 'round']) r.look[k] = num(r.look[k], D_NOTE.look[k], 0, 10);
+  for (const k of ['h', 'glow', 'edge', 'round', 'iconS', 'coreS', 'relayS']) r.look[k] = num(r.look[k], D_NOTE.look[k], 0, 10);
+  r.headAs = str(r.headAs, '', 40); r.tailAs = str(r.tailAs, '', 40);
   r.fxSize = num(r.fxSize, 1, 0, 5);
   for (const k of Object.keys(D_NOTE.move)) r.move[k] = str(r.move[k], '', 600);
   if (r.winCustom && typeof r.winCustom === 'object') {
@@ -157,7 +168,7 @@ export function normSpec(s) {
   r.score.ranks = (Array.isArray(r.score.ranks) && r.score.ranks.length ? r.score.ranks : D_SPEC.score.ranks).slice(0, 20).map((k) => ({ name: str(k.name, '?', 8), at: num(k.at, 0, 0, 10) })).sort((a, b) => b.at - a.at);
   const lf = r.life; lf.max = num(lf.max, 100, 1, 1e6); lf.init = num(lf.init, lf.max, 0, lf.max); lf.clear = num(lf.clear, 1, 0, lf.max); lf.dead = oneOf(lf.dead, ['stop', 'go', 'recover'], 'go');
   for (const k of ['c1', 'c2', 'c3', 'lane', 'rail', 'line']) r.look[k] = hex(r.look[k], D_SPEC.look[k]);
-  r.look.bgImg = dataUrl(r.look.bgImg, 'image'); r.look.bright = num(r.look.bright, 0.5, 0, 2);
+  r.look.bgImg = dataUrl(r.look.bgImg, 'image'); r.look.bright = num(r.look.bright, 0.5, 0, 2); r.look.gap = num(r.look.gap, 1, 0, 6); r.rules = str(r.rules, '', 60000);
   r.sounds = (Array.isArray(r.sounds) ? r.sounds : []).slice(0, 40).map((s2) => ({ id: str(s2.id, uid('snd'), 40), name: str(s2.name, '音', 40), data: dataUrl(s2.data, 'audio') })).filter((s2) => s2.data);
   r.keys = Array.isArray(r.keys) ? r.keys.slice(0, st.lanes).map((k) => (Array.isArray(k) ? k : [k]).filter((c) => typeof c === 'string').map((c) => c.slice(0, 24)).slice(0, 6)) : [];
   r.speed.def = num(r.speed.def, 10, 0.5, 40); r.speed.base = num(r.speed.base, 5, 0.1, 60);
@@ -195,7 +206,7 @@ export function normChart(c = {}) {
     id: str(c.id, '', 60) || uid('c'), name: str(c.name, 'NORMAL', 24) || 'NORMAL', color: hex(c.color, DIFFS.find((d) => d.name === c.name)?.color || '#00b4f0'), level: str(String(c.level ?? '1'), '1', 8), charter: str(c.charter, '', 60),
     specId: str(c.specId, 'std12', 60), offset: num(c.offset, 0, -600, 36000), speed: isNum(c.speed) ? c.speed : null,
     timing: { bpms: (c.timing?.bpms || [{ t: 0, bpm: 120 }]).map((b) => ({ t: Math.max(0, Math.round(num(b.t, 0))), bpm: num(b.bpm, 120, 1, 9999) })), sigs: (c.timing?.sigs || [{ t: 0, n: 4, d: 4 }]).map((s) => ({ t: Math.max(0, Math.round(num(s.t, 0))), n: Math.round(num(s.n, 4, 1, 64)), d: oneOf(s.d, [1, 2, 4, 8, 16, 32], 4) })) },
-    layers: (Array.isArray(c.layers) && c.layers.length ? c.layers : [{ name: 'メイン' }]).slice(0, 32).map((l, i) => ({ name: str(l.name, `レイヤー${i + 1}`, 30) })),
+    layers: (Array.isArray(c.layers) && c.layers.length ? c.layers : [{ name: 'メイン' }]).slice(0, 32).map(normLayer),
     lines: Array.isArray(c.lines) && c.lines.length ? c.lines.slice(0, 16).map((l, i) => ({ name: str(l.name, `ライン${i + 1}`, 30), x: num(l.x, 0), y: num(l.y, 0), rot: num(l.rot, 0), scale: num(l.scale, 1, 0.01, 10), alpha: num(l.alpha, 1, 0, 1) })) : null,
     events: [], notes: [],
   };
@@ -203,22 +214,28 @@ export function normChart(c = {}) {
     if (!e || !isNum(e.t)) continue;
     const v = {};
     if (e.v && typeof e.v === 'object') for (const [k, x] of Object.entries(e.v)) if (isNum(x)) v[k] = x; else if (typeof x === 'string') v[k] = x.slice(0, 200);
+    if (e.k === SPEC_EV) e.y = e.n = -1; // 仕様の切り替えは、全部のレイヤーに効く
     r.events.push({ i: nextId(), k: str(e.k, 'scroll', 40), t: Math.max(0, Math.round(e.t)), l: Math.max(0, Math.round(num(e.l, 0))), y: Math.round(num(e.y, 0, -1, 31)), n: Math.round(num(e.n, 0, -1, 15)), e: str(e.e, '', 20), v });
   }
   for (const n of Array.isArray(c.notes) ? c.notes.slice(0, 50000) : []) {
     if (!n || !isNum(n.t)) continue;
-    const o = { i: nextId(), k: str(n.k, 'tap', 40), t: Math.max(0, Math.round(n.t)), x: num(n.x, 0, -64, 64), w: num(n.w, 1, 0.05, 64) };
+    const o = { i: nextId(), k: str(n.k, 'tap', 40), t: Math.max(0, Math.round(n.t)), x: num(n.x, 0, -64, 64), w: num(n.w, 1, 0, 64) };
     if (n.n) o.n = Math.round(num(n.n, 0, 0, 15));
     if (n.y) o.y = Math.round(num(n.y, 0, 0, 31));
     if (n.e) o.e = str(n.e, 'linear', 20);
-    if (Array.isArray(n.p) && n.p.length) o.p = n.p.slice(0, 2000).map((q) => ({ t: Math.max(0, Math.round(num(q.t, 0))), x: num(q.x, o.x, -64, 64), w: num(q.w, o.w, 0.05, 64), ...(q.e ? { e: str(q.e, 'linear', 20) } : {}), ...(RELAYS.includes(q.k) ? { k: q.k } : {}) })).sort((a, b) => a.t - b.t);
+    if (Array.isArray(n.p) && n.p.length) o.p = n.p.slice(0, 2000).map((q) => ({ t: Math.max(0, Math.round(num(q.t, 0))), x: num(q.x, o.x, -64, 64), w: num(q.w, o.w, 0, 64), ...(q.e ? { e: str(q.e, 'linear', 20) } : {}), ...(RELAYS.includes(q.k) ? { k: q.k } : {}) })).sort((a, b) => a.t - b.t);
     if (o.p?.length && o.p[o.p.length - 1].k) delete o.p[o.p.length - 1].k; // 終わりの点は種類を持たない
+    if (o.p) { if (typeof n.h === 'string' && n.h) o.h = str(n.h, '', 40); if (typeof n.z === 'string' && n.z) o.z = str(n.z, '', 40); }
     if (n.v && typeof n.v === 'object') { const v = {}; for (const [k, x] of Object.entries(n.v)) if (isNum(x)) v[k] = x; if (Object.keys(v).length) o.v = v; }
     r.notes.push(o);
   }
   r.notes.sort(byTime); r.events.sort(byTime);
   return r;
 }
+/** この譜面で使う仕様の id。最初の仕様と、途中で変わる先の仕様。 */
+export const specIds = (c) => [...new Set([c.specId, ...(c.events || []).filter((e) => e.k === SPEC_EV && e.v?.spec).map((e) => e.v.spec)])];
+/** 仕様の id を付け替えた譜面。 */
+export const remapSpec = (c, from, to) => (specIds(c).includes(from) ? { ...c, specId: c.specId === from ? to : c.specId, events: c.events.map((e) => (e.k === SPEC_EV && e.v.spec === from ? { ...e, v: { ...e.v, spec: to } } : e)) } : c);
 export const byTime = (a, b) => a.t - b.t || (a.x ?? 0) - (b.x ?? 0) || a.i - b.i;
 
 export function normAudio(a = {}) {

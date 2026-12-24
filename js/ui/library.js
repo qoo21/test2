@@ -4,7 +4,7 @@ import { TPB } from '../core/timing.js';
 import { fromCode, hashFile, packBundle, packSpecs, readBundle, toCode } from '../core/share.js';
 import { importForeign } from '../core/importers.js';
 import { db, keep } from '../core/storage.js';
-import { DIFFS, normChart, normSong, normSpec, packSong, youtubeId } from '../spec/model.js';
+import { DIFFS, normChart, normSong, normSpec, packSong, remapSpec, youtubeId } from '../spec/model.js';
 import { audio } from '../audio/engine.js';
 import { analyze } from '../audio/jobs.js';
 import { readTags } from '../audio/dsp.js';
@@ -91,7 +91,7 @@ export async function importBundle(b, force) {
   const { specs, songs } = get(), body = (o) => { const { updated, fav, builtin, created, ...x } = o.charts ? packSong(o) : o; return JSON.stringify(x); }, dup = (L, A) => A.filter((s) => { const o = L.find((x) => x.id === s.id); return o && !o.builtin && body(o) !== body(s); });
   const ds = dup(songs, b.songs), dp = dup(specs, b.specs), names = [...ds.map((s) => '曲: ' + s.title), ...dp.map((s) => '仕様: ' + s.name)];
   const keep2 = !force && names.length ? !(await ask({ title: '同じものが、違う内容ですでにあります', text: [...names.slice(0, 6), ...(names.length > 6 ? [`ほか${names.length - 6}件`] : []), '上書きすると、手元の内容は消えます。'].join('\n'), ok: '上書きする', cancel: '別に追加する' })) : false;
-  for (const s of b.specs) { const old = specs.find((x) => x.id === s.id); if (old?.builtin || (keep2 && dp.includes(s))) { const id = uid('s'); for (const g of b.songs) for (const c of g.charts) if (c.specId === s.id) c.specId = id; s.id = id; } await saveSpec(s); }
+  for (const s of b.specs) { const old = specs.find((x) => x.id === s.id); if (old?.builtin || (keep2 && dp.includes(s))) { const id = uid('s'); for (const g of b.songs) g.charts = g.charts.map((c) => remapSpec(c, s.id, id)); s.id = id; } await saveSpec(s); }
   let last = null, over = 0; for (const s of b.songs) { const old = songs.find((x) => x.id === s.id); if (old?.builtin || (keep2 && ds.includes(s))) { s.id = uid('m'); s.charts = s.charts.map((c) => ({ ...c, id: uid('c') })); } else if (old) over++; last = await saveSong(s, false); }
   toast(`${b.songs.length ? `${b.songs.length}曲` : ''}${b.songs.length && b.specs.length ? 'と' : ''}${b.specs.length ? `仕様${b.specs.length}つ` : ''}を読み込みました${over ? `（${over}曲は上書き）` : ''}`, 'ok', 4200); if (b.missing?.length) toast('一部の譜面の仕様が見つかりません。標準仕様で表示します。', 'err', 5000);
   if (last) set({ sel: { song: last.id, chart: last.charts[0]?.id } }); return last;

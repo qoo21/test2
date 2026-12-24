@@ -1,0 +1,77 @@
+/* 新しいホーム。背景は js/ui/homes.js が決める。どのデザインも、目立つものは1つだけにする。 */
+.hm{color:#fff;font:500 16px/1.5 "ZK",var(--jp)}
+.hm button{font:inherit;color:inherit}
+.hm .hl{position:absolute;z-index:3;left:calc(clamp(18px,3.5vw,54px) + var(--sl));top:calc(clamp(18px,3.6vh,34px) + var(--st));font:900 clamp(21px,3.3vh,30px)/1 "Titil",var(--jp);letter-spacing:.01em}
+.hn{position:absolute;z-index:3;right:calc(clamp(8px,2.6vw,40px) + var(--sr));top:calc(clamp(6px,2vh,20px) + var(--st));display:flex;align-items:center}
+.hn button{min-height:44px;padding:0 14px;font-weight:700;font-size:15px;white-space:nowrap;opacity:.86}
+.hm .hn button:hover,.hfoot button:hover{opacity:1;text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
+.hcv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hfoot{position:absolute;z-index:4;left:calc(clamp(6px,2.9vw,44px) + var(--sl));right:calc(clamp(6px,2.6vw,40px) + var(--sr));bottom:calc(6px + var(--sb));display:flex;justify-content:space-between;pointer-events:none}
+.hfoot claude-share{pointer-events:auto}.hfoot button{pointer-events:auto;min-height:40px;padding:0 10px;font:500 13px/1 var(--ui);color:#fff;opacity:.72;display:flex;align-items:center;gap:7px;white-space:nowrap;text-shadow:0 0 8px #0008}
+.hs{position:absolute;z-index:3;display:flex;align-items:center;gap:13px;text-align:left;max-width:min(420px,74vw)}
+.hs img{width:54px;height:54px;object-fit:cover;flex:none}.hs b{display:block;font-weight:700;font-size:16px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hs small{display:block;font-size:13px;opacity:.82}.hs:hover b{text-decoration:underline;text-underline-offset:4px}
+.tate .hn{top:auto;left:0;right:0;bottom:calc(46px + var(--sb));justify-content:center}.tate .hn button{padding:0 9px;font-size:14px}
+.hpick .th{aspect-ratio:16/9}
+@keyframes hup{from{opacity:0;transform:translateY(8px)}}
+
+/* ライン */
+.lw{position:absolute;z-index:2;display:flex}
+.lw button{white-space:nowrap;font-weight:900;font-family:"ZKX",var(--jp);line-height:.9;letter-spacing:-.045em;opacity:.6;transition:font-size .24s cubic-bezier(.2,.9,.2,1),opacity .18s;will-change:transform}
+.lw .on{opacity:1}
+.yoko .lw{left:calc(clamp(18px,3.2vw,50px) + var(--sl));right:0;bottom:40%;align-items:flex-end}
+.yoko .lw button{margin-bottom:.085em}.yoko .lw .on{margin-bottom:.075em}
+.ls{position:absolute;margin:0;animation:hup .25s ease-out;font-size:clamp(15px,2.3vh,19px);font-weight:700}
+.yoko .ls{left:calc(clamp(18px,3.5vw,54px) + var(--sl));top:calc(60% + clamp(20px,4.2vh,40px))}
+.yoko.hm-line .hs{left:calc(clamp(18px,3.5vw,54px) + var(--sl));bottom:calc(clamp(52px,10vh,88px) + var(--sb))}
+.tate .lw{left:13%;top:calc(86px + var(--st));flex-direction:column;align-items:flex-start;padding-left:5px}
+.tate .lw button{writing-mode:vertical-rl;text-orientation:upright;letter-spacing:0;line-height:1;text-align:left}
+.tate .ls{left:auto;right:22px;width:min(44vw,190px);top:calc(98px + var(--st));line-height:1.75}.tate.hm-line .hs{left:auto;right:18px;flex-direction:column;align-items:flex-end;text-align:right;gap:9px;max-width:42vw;bottom:calc(132px + var(--sb))}.tate.hm-line .hs img{width:min(34vw,140px);height:min(34vw,140px)}
+.hm-line .lw button:focus-visible{outline:none}
+
+/* タイポ */
+.tw{position:absolute;z-index:2}.tw:focus-visible{outline:none}
+.ts{position:absolute;z-index:3;margin:0;animation:hup .28s ease-out;font-size:clamp(14px,2vh,17px);max-width:15em;line-height:1.6}.ts b{display:block;font:900 clamp(22px,3.7vh,34px)/1.3 "ZKX",var(--jp)}
+.tate .ts b{display:inline;font-size:17px;margin-right:12px}.tate .ts{max-width:none;font-size:14px}
+
+/* スラッシュ */
+.sl{position:absolute;display:flex;gap:clamp(5px,.9vh,8px)}
+.sl button{position:relative;flex:1 1 0;overflow:hidden;text-align:left;transition:flex-grow .34s cubic-bezier(.2,.9,.2,1)}
+.sl .in{position:absolute;filter:brightness(.52) saturate(.8);transition:filter .22s;display:block}.sl .art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sl .on .in{filter:none}.sl .hit .in{filter:brightness(1.7)}
+.sl span{position:absolute;display:block;white-space:nowrap}.sl b{display:block;font:900 var(--z)/1.12 "MPX",var(--jp);letter-spacing:-.02em;transition:font-size .28s cubic-bezier(.2,.9,.2,1)}.sl small{display:block;font:700 16px/1.4 "ZK",var(--jp);opacity:0;transition:opacity .15s;height:0}.sl .on small{opacity:1;height:auto;margin-top:4px}
+.sl button::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,#000b,#0000 46%)}.sl span{z-index:1}
+.sl .mv{animation:falls 7s linear infinite}@keyframes falls{to{transform:translateY(400px)}}.sl .spn{transform-origin:200px 170px;animation:spn 60s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
+.yoko .sl{inset:0 -16vh;transform:skewX(-13deg)}.yoko .sl .on{flex-grow:2.35}.yoko .sl .in{inset:0 -26vh;transform:skewX(13deg)}
+.yoko .sl span{left:clamp(16px,3.4vh,34px);bottom:calc(clamp(56px,11vh,96px) + var(--sb))}.yoko .sl button:first-child span{left:calc(30vh + 1.5vw)}.yoko .sl b{--z:clamp(25px,min(6.2vh,3.5vw),58px)}.yoko .sl .on b{--z:clamp(40px,min(14.5vh,8.2vw),136px)}
+.hm-slash .hl{font:italic 800 clamp(24px,4.2vh,38px)/1 "Kanit";text-shadow:0 2px 14px #0009}.hm-slash .hn button{text-shadow:0 1px 10px #000c}
+.tate .sl{left:0;right:0;top:calc(84px + var(--st));bottom:calc(178px + var(--sb));flex-direction:column;transform:skewY(-6deg)}.tate .sl .on{flex-grow:1.9}.tate .sl .in{inset:-26vw 0;transform:skewY(6deg)}
+.tate .sl span{left:20px;bottom:12px}.tate .sl b{--z:8.4vw}.tate .sl .on b{--z:15.5vw}.tate .sl small{font-size:14px}.tate.hm-slash .hs{left:20px;bottom:calc(96px + var(--sb))}
+.sl button:focus-visible{outline:none}.sl button:focus-visible b{text-decoration:underline;text-decoration-thickness:.06em}
+
+/* ダイヤル */
+.dpad{position:absolute;inset:0;touch-action:none;cursor:grab}.dpad:active{cursor:grabbing}.dls{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.dl{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;transform-origin:0 50%;white-space:nowrap;padding:.06em .1em}
+.hm .dl{font:700 clamp(26px,4.8vh,38px)/1.2 "ZK",var(--jp)}.hm .dl.big{font:900 min(18.5vh,11vw)/1.1 "ZKX",var(--jp);letter-spacing:-.04em}.tate.hm .dl.big{font-size:12.4vw}.dl:focus-visible{outline:none}.dl.on:focus-visible{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:.05em}
+.ds{position:absolute;z-index:3;margin:0;line-height:1.25;animation:hup .25s ease-out;font-weight:700;font-size:clamp(14px,2.2vh,18px)}
+.yoko.hm-dial .hs{right:calc(clamp(18px,3.4vw,52px) + var(--sr));bottom:calc(clamp(52px,9vh,80px) + var(--sb))}
+.tate .ds{font-size:14px;opacity:.9}.tate.hm-dial .hs{left:auto;right:20px;bottom:calc(74px + var(--sb));max-width:66vw}.hm-dial .hl{left:auto;right:calc(clamp(18px,3.5vw,54px) + var(--sr))}.hm-dial .hn,.tate.hm-dial .hn{top:calc(clamp(52px,9vh,84px) + var(--st));bottom:auto;left:auto;right:12px}.hm-dial .hfoot{justify-content:flex-end;gap:10px}
+
+/* シルク */
+.hm-silk::before{content:"";position:absolute;left:0;right:0;bottom:0;height:52%;background:linear-gradient(to top,#07070af0,#07070ac4 46%,#07070a00);pointer-events:none;z-index:1}.tate.hm-silk::before{height:74%;background:linear-gradient(to top,#07070af5 22%,#07070ac9 58%,#07070a00)}
+.hm-silk .hl{left:0;right:0;text-align:center;top:calc(clamp(30px,11vh,104px) + var(--st));font:400 clamp(22px,4.4vh,40px)/1 "Marcellus",serif;letter-spacing:.44em;text-indent:.44em}
+.kw{position:absolute;z-index:2;display:flex}.kw button{position:relative;text-align:center;opacity:.72;transition:opacity .2s;text-shadow:0 0 16px #000,0 0 5px #0009}.kw b{display:block;font:700 clamp(22px,4.1vh,36px)/1.3 "ZK",var(--jp);letter-spacing:.14em;text-indent:.14em;white-space:nowrap}.kw small{display:block;font-size:14px;opacity:0;transition:opacity .2s;white-space:nowrap}.kw .on{opacity:1}.kw .on small{opacity:.9}
+.kw button::after{content:"";position:absolute;left:50%;bottom:-10px;width:0;height:2px;background:#fff;transition:width .25s cubic-bezier(.2,.9,.2,1),left .25s cubic-bezier(.2,.9,.2,1)}.kw .on::after{left:0;width:100%}.kw .hit{filter:brightness(2)}
+.yoko .kw{left:0;right:0;bottom:calc(clamp(70px,17vh,150px) + var(--sb));justify-content:center;gap:clamp(30px,6.4vw,110px)}.yoko .kw small{position:absolute;left:50%;transform:translateX(-50%);top:calc(100% + 22px)}
+.yoko.hm-silk .hs{left:calc(clamp(18px,3.5vw,54px) + var(--sl));top:calc(clamp(18px,3vh,30px) + var(--st))}.yoko.hm-silk .hs img{width:44px;height:44px}.yoko.hm-silk .hs{max-width:min(420px,calc(100vw - 470px))}
+.tate .kw{left:0;right:0;bottom:calc(212px + var(--sb));flex-direction:column;align-items:center;gap:26px}.tate .kw b{font-size:26px}.tate .kw small{display:none}.tate.hm-silk .hs{left:0;right:0;margin:0 auto;width:max-content;bottom:calc(104px + var(--sb))}.tate.hm-silk .hl{top:calc(92px + var(--st));font-size:8.2vw;letter-spacing:.3em;text-indent:.3em}
+.kw button:focus-visible{outline:none}
+
+@media(max-width:389px){.hfoot button{padding:0 6px;font-size:12px}.tate .hnav .btn{padding:0 3px}}
+@media(max-height:480px){.yoko.hm-silk .hl{top:calc(58px + var(--st))}.yoko .hs img{width:40px;height:40px}.yoko.hm-line .hs{bottom:calc(44px + var(--sb))}.yoko .ls{top:calc(60% + 16px)}.hn button{font-size:14px;padding:0 10px}}
+
+/* これまでのホームに付ける、下の小さな入口 */
+.port .home .hnav,.port .home.h-jacket .hnav{bottom:calc(38px + var(--sb))}.tate .hnav .btn{min-height:38px;padding:0 6px}
+.yoko.h-highway .hfoot{top:calc(54px + var(--st));bottom:auto;left:auto;justify-content:flex-end;gap:2px;right:calc(10px + var(--sr))}
+.yoko.h-jacket .hfoot,.yoko.h-atlas .hfoot{right:auto;gap:8px}.yoko.h-jacket .hfoot{gap:0}.yoko.h-jacket .hfoot button{padding:0 6px}
+.h-booth .deck{bottom:calc(42px + var(--sb))}
+.wide .home .sheet.half{max-height:none!important}.home .sheet{color:var(--fg);font-family:var(--ui)}

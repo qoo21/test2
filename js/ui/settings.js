@@ -8,8 +8,7 @@ import { DEF_SETTINGS, ENV, ask, back, get, go, setting, toast, useApp } from '.
 import { Btn, Icon, Row, Seg, Select, Slider, Text, Toggle, click, html, pickFile, useEffect, useRef, useState } from './kit.js';
 import { G } from './gfx.js';
 import { stopPreview } from './music.js';
-import { SKINS } from './skins.js';
-import { HomePicker } from './homes.js';
+import { HomePicker, SkinCards } from './homes.js';
 import { BgPicker } from './thumbs.js';
 import { PaintTab } from './paintui.js';
 import { D_BG, paintOf, saveImage, setPaint } from './paint.js';
@@ -33,8 +32,8 @@ export function SettingsScreen({ route }) {
     <${Row} label="フリックの反応しやすさ" hint="上げると、小さく速い動きでも反応します"><${Slider} label="フリックの反応" value=${s.flickSens} min=${0.4} max=${2.5} step=${0.05} fmt=${x2} onChange=${S('flickSens')} reset=${1} /><//>
     <${Row} label="横の当たり判定を広げる" hint="指がずれても取れるようになります。単位はレーン"><${Slider} label="横の当たり判定" value=${s.areaAdd} min=${0} max=${2} step=${0.1} onChange=${S('areaAdd')} reset=${0} /><//>
     <h2>譜面を作るとき</h2><${Row} label="自分の名前" hint="新しい譜面の「譜面制作者」に入ります"><${Text} label="自分の名前" value=${s.charter} max=${40} onChange=${S('charter')} /><//>` : null}
-  ${tab === 'look' ? html`<h2>ホーム画面</h2><${HomePicker} list /><h2>ほかの画面のデザイン</h2><p>曲選び・結果・設定などの見た目です。ホームを「これまでの形」にすると、ホームもこのデザインになります。</p><div class="cards big" role="radiogroup" aria-label="画面のデザイン">${Object.entries(SKINS).map(([k, v]) => html`<button type="button" role="radio" key=${k} aria-checked=${s.skin === k ? 'true' : 'false'} class=${s.skin === k ? 'on' : ''} onClick=${click(() => setting({ skin: k }))}><i class="th" style=${`background-image:url(img/skin-${k}.jpg)`}></i><span>${v.name}<small>${v.text}</small></span></button>`)}</div>
-    <h2>プレイ画面の背景</h2><${BgPicker} value=${s.bgScene} onChange=${pickBg} extra=${[['auto', '仕様に合わせる', '仕様ごとに決めた背景'], ['user', '自分の画像', paintOf(s).bgPlay ? '位置や明るさは「色と背景」で' : '写真やイラストを選ぶ'], ['plain', '無地', 'レーンだけを見せる']]} />
+  ${tab === 'look' ? html`<h2>画面のデザイン</h2><p>ホームから曲選び、結果まで、画面ごと替わります。</p><${SkinCards} rich cls="big" /><h2>これまでのデザイン</h2><p>曲選び・結果・設定などの見た目です。ホームは下で別に選べます。</p><${SkinCards} cls="big" /><h2>ホームだけ替える</h2><${HomePicker} list />
+    <h2>プレイ画面の背景</h2><${BgPicker} value=${s.bgScene} onChange=${pickBg} extra=${[['auto', 'おまかせ', '仕様か、画面のデザインに合わせる'], ['user', '自分の画像', paintOf(s).bgPlay ? '位置や明るさは「色と背景」で' : '写真やイラストを選ぶ'], ['plain', '無地', 'レーンだけを見せる']]} />
     <${Row} label="背景の明るさ"><${Slider} label="背景の明るさ" value=${s.bg} min=${0} max=${2} step=${0.05} fmt=${pct} onChange=${S('bg')} reset=${1} /><//><${Row} label="背景の動きと画面のゆれ" hint="切ると、点滅とゆれが弱くなります" cls="tight"><${Toggle} label="動きの演出" value=${s.motion} onChange=${S('motion')} /><//>${!ENV.pc ? null : html`<${Row} label="プレイ中は全画面にする" hint="PCだけの設定です" cls="tight"><${Toggle} label="全画面" value=${s.fullPC} onChange=${S('fullPC')} /><//>`}` : null}
   ${tab === 'paint' ? html`<${PaintTab} start=${route.part} />` : null}
   ${tab === 'view' ? html`<h2>舞台</h2>

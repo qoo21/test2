@@ -5,10 +5,11 @@ import { G } from './gfx.js';
 import { audio } from '../audio/engine.js';
 import { jacketUrl } from '../gfx/jacket.js';
 import { saveBlob } from './library.js';
-import { skin, skinId } from './skins.js';
+import { SKINS, skin, skinId } from './skins.js';
+import { RichResult } from './arcade.js';
 
 /** 0から数え上げる数字。 */
-function Count({ v, ms = 900, wait = 250 }) { const [n, set] = useState(get().settings.motion ? 0 : v); useEffect(() => { if (!get().settings.motion) return; let on = 1, last = 0; const t0 = performance.now() + wait, f = (t) => { if (!on) return; const k = Math.max(0, Math.min(1, (t - t0) / ms)); set(Math.round(v * (1 - Math.pow(1 - k, 3)))); if (t - last > 75 && k > 0 && k < 1) { last = t; audio.play('uiMove', 0, 0.18); } if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); return () => { on = 0; }; }, []); return comma(n); }
+function Count({ v, ms = 900, wait = 250, pad = 0 }) { const [n, set] = useState(get().settings.motion ? 0 : v); useEffect(() => { if (!get().settings.motion) return; let on = 1, last = 0; const t0 = performance.now() + wait, f = (t) => { if (!on) return; const k = Math.max(0, Math.min(1, (t - t0) / ms)); set(Math.round(v * (1 - Math.pow(1 - k, 3)))); if (t - last > 75 && k > 0 && k < 1) { last = t; audio.play('uiMove', 0, 0.18); } if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); return () => { on = 0; }; }, []); if (pad) { const t = String(n), z = '0'.repeat(Math.max(0, pad - t.length)); return html`<span class="sd">${z ? html`<i>${z}</i>` : null}${t}</span>`; } return comma(n); }
 
 export function ResultScreen({ route }) {
   const { res: r, better, old, unsaved } = route, song = songById(route.song), chart = song.charts.find((c) => c.id === route.chart), spec = specById(chart.specId), T = spec.judge.tiers, total = r.counts.reduce((a, b) => a + b, 0) || 1, cv = useRef(null), lf = useRef(null), sk = skinId(), jk = jacketUrl(song, 512);
@@ -16,6 +17,7 @@ export function ResultScreen({ route }) {
   const again = () => { audio.unlock(); replace('play', { song: song.id, chart: chart.id }); };
   const diff = r.score - (old?.score || 0), title = r.allTop ? '全て最高判定' : r.fullCombo ? 'フルコンボ' : r.cleared ? 'クリア' : '失敗';
   const n = r.hits.length, adv = n > 20 ? (Math.abs(r.mean) > 12 ? `平均 ${signed(r.mean, 0)}ms ${r.mean < 0 ? '早め' : '遅め'}です。叩く感覚に合わせるなら「タイミング調整」の判定を ${signed(get().settings.judgeOffset + Math.round(r.mean), 0)}ms にすると中央に来ます。` : 'タイミングの中心は合っています。') : '';
+  if (SKINS[sk].rich) return html`<${RichResult} sk=${sk} song=${song} chart=${chart} spec=${spec} r=${r} better=${better} old=${old} unsaved=${unsaved} adv=${adv} title=${title} again=${again} toSelect=${() => back('select')} save=${() => shareCard(song, chart, spec, r, title)} toHome=${home} cv=${cv} lf=${lf} Count=${Count} />`;
   return html`<main class=${`scr res rs-${sk}`} style=${`--jk:url(${jk});--rate:${Math.min(1, r.rate).toFixed(4)}`}><section class="l">${sk === 'highway' ? html`<div class="floor" aria-hidden="true"><i>${Array.from({ length: 9 }, (_, i) => html`<b key=${i}></b>`)}</i></div>` : null}<img class="rj" src=${jk} alt="" />
     <div class="rk"><div class="rank" role="img" aria-label=${'ランク ' + r.rank}><span data-t=${r.rank}>${r.rank}</span></div><div class="bdg"><span class="badge">${title}</span>${unsaved ? html`<span class="badge sub">${unsaved}（記録なし）</span>` : better && old ? html`<span class="badge sub">自己ベスト更新</span>` : null}</div></div>
     <div class="sc"><div class="scoreline"><${Count} v=${r.score} /></div>${old && !unsaved ? html`<div class="pv">前回までの最高 ${comma(old.score)}（${diff < 0 ? '−' : '+'}${comma(Math.abs(diff))}）</div>` : null}</div>

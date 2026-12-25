@@ -1,12 +1,12 @@
 /* 4つのデザイン。上から、変数 → ホーム → 選曲 → 結果。 */
 :root,:root[data-skin=highway]{--bg:#060a1c;--in:#04081a;--ish:inset 0 -2px 0 #4a5cb0;--p1:#0c1436;--p2:#17214f;--p3:#26336f;--ln:#2b3a7c;--ln2:#5d72cf;--bl:transparent;--bw:2px;--fg:#fff;--mute:#a9b5e6;--acc:#ffd21f;--on:#0b0f22;--a2:#3aa8ff;--a3:#ff4f93;--a4:#35e79b;--ok:#35e79b;--bad:#ff4f5e;--rad:0px;--rt:0px;--rc:0px;--sk:-10deg;--wb:800;
---jp:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif;--ui:"MP",var(--jp);--hd:italic 900 20px/1.2 "Kanit","MPX","MP",var(--jp);--nm:italic 800 20px/1 "Kanit","MPX","MP",var(--jp)}
+--jp:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif;--ui:"M PLUS 2",var(--jp);--hd:italic 900 20px/1.2 "M PLUS 2",var(--jp);--nm:italic 800 20px/1 "Kanit","M PLUS 2",var(--jp)}
 :root[data-skin=jacket]{--bg:#0a0b0e;--in:#0a0b0e;--ish:none;--p1:#14161b;--p2:#1f2229;--p3:#2f343e;--ln:#333944;--ln2:#7b8494;--bl:#ffffff3d;--bw:1px;--fg:#fff;--mute:#b4bac6;--acc:#7fc8ff;--on:#08090b;--a2:#ff8fb3;--a3:#ffe08a;--a4:#8fe3b0;--ok:#7fe0a8;--bad:#ff6b6b;--rad:0px;--rt:0px;--rc:0px;--sk:0deg;--wb:700;
---ui:"ZK",var(--jp);--hd:italic 900 20px/1.25 "Exo2","ZKX","ZK",var(--jp);--nm:italic 700 20px/1 "Exo2","ZKX","ZK",var(--jp)}
+--ui:"M PLUS 2",var(--jp);--hd:italic 900 20px/1.25 "M PLUS 2",var(--jp);--nm:italic 700 20px/1 "Exo2","M PLUS 2",var(--jp)}
 :root[data-skin=booth]{--bg:#17181a;--in:#0e0f10;--ish:inset 0 2px 4px #000;--p1:#212326;--p2:#2e3135;--p3:#42464b;--ln:#0c0d0e;--ln2:#6d7278;--bl:#0c0d0e;--bw:2px;--fg:#f1efe9;--mute:#b0ada4;--acc:#2fe86b;--on:#04170a;--a2:#39b8ff;--a3:#ff8a1f;--a4:#ffd23e;--ok:#2fe86b;--bad:#ff4d3d;--rad:6px;--rt:4px;--rc:3px;--sk:0deg;--wb:700;
---ui:"BZ",var(--jp);--hd:400 20px/1.2 "WD","BZ",var(--jp);--nm:700 20px/1 "Chakra","WD","BZ",var(--jp)}
+--ui:"M PLUS 2",var(--jp);--hd:400 20px/1.2 "WD","M PLUS 2",var(--jp);--nm:700 20px/1 "Chakra","WD","M PLUS 2",var(--jp)}
 :root[data-skin=atlas]{--bg:#041a22;--in:#031319;--ish:none;--p1:#07262f;--p2:#0d3540;--p3:#175060;--ln:#1f5561;--ln2:#5f9298;--bl:#e3bd7266;--bw:1px;--fg:#f7efdc;--mute:#a6c3c0;--acc:#e3bd72;--on:#1a1204;--a2:#7fd6cf;--a3:#ff7a59;--a4:#b7e08a;--ok:#8fd9a0;--bad:#ff7a59;--rad:0px;--rt:20px;--rc:10px;--sk:0deg;--wb:700;
---ui:"ZK",var(--jp);--hd:400 20px/1.3 "Marcellus","SM","Hiragino Mincho ProN","Yu Mincho",serif;--nm:400 20px/1 "SM","Hiragino Mincho ProN","Yu Mincho",serif}
+--ui:"M PLUS 2",var(--jp);--hd:400 20px/1.3 "Marcellus","SM","Hiragino Mincho ProN","Yu Mincho",serif;--nm:400 20px/1 "SM","Hiragino Mincho ProN","Yu Mincho",serif}
 
 /* 質感 */
 [data-skin=booth] .bar,[data-skin=booth] .btn,[data-skin=booth] .seg button,[data-skin=booth] .pad,[data-skin=booth] .cta{box-shadow:inset 0 1px 0 #ffffff24,0 2px 0 #0009}
@@ -22,7 +22,7 @@
 .home .logo{position:absolute;left:calc(18px + var(--sl));top:calc(12px + var(--st));font:var(--nm);z-index:3}
 .hnav{position:absolute;right:calc(10px + var(--sr));top:calc(10px + var(--st));display:flex;gap:2px;z-index:3;align-items:center}
 .hnav .btn{border-color:transparent;background:transparent;padding:0 12px}
-.port .hnav{top:auto;right:0;left:0;bottom:calc(8px + var(--sb));justify-content:center}.port .hnav .btn{padding:0 7px;gap:5px;font-size:14px}@media(max-width:389px){.port .hnav .btn{padding:0 4px;gap:3px;font-size:13px}}
+.port .hnav{top:auto;right:0;left:0;bottom:calc(8px + var(--sb));justify-content:center}.port .hnav .btn{padding:0 5px;gap:4px;font-size:13.5px}@media(max-width:389px){.port .hnav{gap:0}.port .hnav .btn{padding:0 3px;gap:2px;font-size:3.35vw}}
 
 .h-highway .logo{font-size:clamp(34px,10.5vmin,96px);letter-spacing:-.02em;text-shadow:.03em .04em 0 #1748c9}
 .port .h-highway .logo{left:0;right:0;text-align:center;top:calc(26px + var(--st));font-size:15.5vw}
@@ -33,7 +33,7 @@
 .nt{position:absolute;display:flex;align-items:center;justify-content:center;gap:4%;color:#fff;--c:#2f9bff;--d:#0b4fb8;background:linear-gradient(to bottom,color-mix(in srgb,var(--c) 70%,#fff),var(--c) 30%,var(--c) 62%,var(--d));border:7px solid #fff;border-top-width:11px;border-bottom-width:14px;border-radius:14px/26px;box-shadow:0 0 60px color-mix(in srgb,var(--c) 70%,#0000);animation:drop .55s cubic-bezier(.12,.8,.2,1) backwards;animation-delay:calc((2 - var(--i))*90ms + 60ms);filter:brightness(.8) saturate(.9);transition:filter .1s}
 .n-edit{--c:#1fc983;--d:#08734a}.n-spec{--c:#ff4f93;--d:#ab1450}
 @keyframes drop{from{transform:translateY(-1500px);opacity:0}}
-.nt b{font:italic 900 var(--fs)/1.05 "MPX","MP",var(--jp);transform:scaleY(var(--k));white-space:nowrap;text-shadow:0 .035em 0 var(--d),0 0 .3em #0006}
+.nt b{font:italic 900 var(--fs)/1.05 "M PLUS 2",var(--jp);transform:scaleY(var(--k));white-space:nowrap;text-shadow:0 .035em 0 var(--d),0 0 .3em #0006}
 .nt u{width:calc(var(--fs)*.42);height:calc(var(--fs)*var(--k)*.62);background:#fff;clip-path:polygon(50% 0,100% 55%,100% 100%,50% 45%,0 100%,0 55%);order:-1;text-decoration:none;animation:flk .92s linear infinite}.nt u:last-child{order:2}@keyframes flk{50%{transform:translateY(-18%);opacity:.55}}
 .nt.on{filter:brightness(1.12)}.nt.on::after{content:"";position:absolute;inset:-34px -26px;border:6px solid var(--acc);border-radius:26px/48px;animation:puls .92s ease-out infinite}@keyframes puls{from{opacity:1}to{opacity:.25;transform:scale(1.03,1.1)}}
 .nt.hit{filter:brightness(2.2) saturate(.6);transform:scale(1.08,1.2);transition:transform .12s,filter .06s}
@@ -45,7 +45,7 @@
 .h-jacket .edge{position:absolute;right:0;top:0;bottom:0;width:62%;background:var(--acc);clip-path:polygon(33% 0,34.4% 0,.4% 100%,-1% 100%)}
 .h-jacket .logo{font-size:clamp(22px,5.6vmin,40px)}
 .mn{position:absolute;left:calc(20px + var(--sl));bottom:calc(var(--sb) + clamp(26px,9vh,110px));display:grid;gap:clamp(2px,1vh,14px);justify-items:start}
-.mn button{position:relative;padding:.04em .5em .06em .28em;font:900 clamp(34px,12.4vmin,104px)/1.16 "ZKX","ZK",var(--jp);font-style:italic;text-align:left;white-space:nowrap;animation:mnin .5s cubic-bezier(.2,.9,.2,1) backwards;animation-delay:calc(var(--i)*70ms + 80ms)}.mn b{position:relative;display:block;font-weight:900;transition:transform .12s;opacity:.55}
+.mn button{position:relative;padding:.04em .5em .06em .28em;font:900 clamp(34px,12.4vmin,104px)/1.16 "M PLUS 2",var(--jp);font-style:italic;text-align:left;white-space:nowrap;animation:mnin .5s cubic-bezier(.2,.9,.2,1) backwards;animation-delay:calc(var(--i)*70ms + 80ms)}.mn b{position:relative;display:block;font-weight:900;transition:transform .12s;opacity:.55}
 .mn button::before{content:"";position:absolute;left:-60px;right:0;top:12%;bottom:10%;background:var(--acc);transform:skewX(-14deg) scaleX(0);transform-origin:0 50%;transition:transform .14s cubic-bezier(.2,.9,.2,1)}.mn .on::before{transform:skewX(-14deg)}.mn .on b{color:var(--on);transform:translateX(.18em);opacity:1}.mn .hit::before{background:#fff}
 @keyframes mnin{from{transform:translateX(-80px);opacity:0}}
 .now{position:absolute;right:calc(22px + var(--sr));bottom:calc(20px + var(--sb));text-align:right;max-width:44%;padding:8px 0;color:#fff;text-shadow:0 1px 14px #000,0 0 3px #000a}.now b{display:block;font:var(--hd);font-size:clamp(20px,5.4vmin,40px);overflow-wrap:anywhere}.now span{display:inline-flex;align-items:center;gap:8px;background:#fff;color:#000;text-shadow:none;font:var(--nm);font-size:17px;padding:8px 12px 7px;margin-top:6px}

@@ -5,9 +5,10 @@ import { jacketColors, jacketUrl } from '../gfx/jacket.js';
 import { ENV, get, go, setting, useApp } from './store.js';
 import { Btn, Icon, Sheet, click, html, useEffect, useLayoutEffect, useRef, useState } from './kit.js';
 import { G } from './gfx.js';
+import { SKINS } from './skins.js';
 import { stopPreview } from './music.js';
 
-export const HOMES = [['line', 'ライン', '曲の波形の上に、言葉が立つ'], ['type', 'タイポ', '大きな文字が、絵の具の窓になる'], ['slash', 'スラッシュ', '斜めに割った面から選ぶ'], ['dial', 'ダイヤル', '大きな円盤を回して選ぶ'], ['silk', 'シルク', '光の帯だけの静かな画面'], ['skin', 'これまでの形', '画面のデザインごとのホーム']];
+export const HOMES = [['line', 'ライン', '曲の波形の上に、言葉が立つ'], ['type', 'タイポ', '大きな文字が、絵の具の窓になる'], ['slash', 'スラッシュ', '斜めに割った面から選ぶ'], ['dial', 'ダイヤル', '大きな円盤を回して選ぶ'], ['silk', 'シルク', '光の帯だけの静かな画面'], ['skin', 'デザインに合わせる', '選んだデザインのホームをそのまま使う']];
 export const MAIN = [{ k: 'play', t: '遊ぶ', v: '遊ぶ', s: '曲をえらんで叩く', go: ['select'] }, { k: 'edit', t: '譜面を描く', v: '描く', s: '好きな曲の譜面を作る', go: ['select', { mode: 'edit' }] }, { k: 'spec', t: '仕様を作る', v: '作る', s: 'レーンやノーツから、自分の音ゲーを作る', go: ['specs'] }];
 export const SUB = [['library', '読み込み', 'folder'], ['calib', 'タイミング調整', 'wave'], ['settings', '設定', 'gear'], ['help', '使い方', 'help']];
 
@@ -60,12 +61,12 @@ function Type({ w, h, it, hot, hit, open, song }) {
   const top = land ? 70 : 78, bot = land ? 58 : 242, S = land ? Math.min(h - top - bot, w * 0.335) : Math.min((h - top - bot) / 2, w * 0.92), x0 = land ? Math.max(w * 0.035, 20) : (w - S) / 2, y0 = land ? top + (h - top - bot - S) / 2 : top, s2 = land ? Math.min(w * 0.108, S * 0.34) : Math.min(w * 0.165, 74), rx = x0 + S * 2 + w * 0.028, others = [0, 1, 2].filter((i) => i !== hot), ox = Math.max(16, Math.min((w - S) / 2 + 4, w - 18 - s2 * 4.5));
   const at = (i, j) => { if (i === hot) return land ? { x: x0 + S * (j + 0.5), y: y0 + S / 2, s: S } : { x: w / 2, y: y0 + S * (j + 0.5), s: S }; const k = others.indexOf(i); return land ? { x: rx + s2 * (j + 0.5), y: y0 + S - s2 * (0.5 + (1 - k) * 1.14), s: s2 } : { x: ox + s2 * (j + 0.5) + k * s2 * 2.5, y: h - bot + 30 + s2 / 2, s: s2 }; };
   const box = (i) => { const a = at(i, 0), b = at(i, 1), r = a.s / 2; return `left:${(a.x - r).toFixed(1)}px;top:${(a.y - r).toFixed(1)}px;width:${(b.x - a.x + a.s).toFixed(1)}px;height:${(b.y - a.y + a.s).toFixed(1)}px`; };
-  useEffect(() => { let on = 1; Promise.resolve(document.fonts?.load('900 100px "ZKX"', T.join(''))).catch(() => {}).then(() => on && setReady(1)); return () => { on = 0; }; }, []); useLayoutEffect(() => { M.current.sharp = false; }, [w, h, ready, hot]);
+  useEffect(() => { let on = 1; Promise.resolve(document.fonts?.load('900 100px "M PLUS 2"', T.join(''))).catch(() => {}).then(() => on && setReady(1)); return () => { on = 0; }; }, []); useLayoutEffect(() => { M.current.sharp = false; }, [w, h, ready, hot]);
   const draw = (dt) => {
     const q = M.current, P = T.flatMap((t, i) => [...t].map((ch, j) => ({ ch, i, ...at(i, j) }))), snap = !q.ch || calm() || q.w !== w || q.h !== h, k = snap ? 1 : 1 - Math.exp(-dt * 15); let mv = 0; q.w = w; q.h = h; q.ch = P.map((p, n) => { const o = q.ch?.[n] || p, r = { ...p }; for (const c of ['x', 'y', 's']) { r[c] = o[c] + (p[c] - o[c]) * k; const d = Math.abs(p[c] - r[c]); if (d < 0.35) r[c] = p[c]; else mv = 1; } return r; }); if (!mv && q.sharp) return;
     // 動いている間は軽い大きさで描き、止まったら細かく描き直す
     q.sharp = !mv; const d = mv ? Math.min(1, 900 / Math.max(w, h)) : Math.min(2, devicePixelRatio || 1), c = (q.cv ||= document.createElement('canvas')), W = Math.max(2, Math.round(w * d)), H = Math.max(2, Math.round(h * d)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'lighter'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    for (const p of q.ch) { g.font = `900 ${(p.s * 1.07).toFixed(2)}px "ZKX","Hiragino Sans","Yu Gothic UI",sans-serif`; const m = g.measureText(p.ch); g.fillStyle = ['#f00', '#0f0', '#00f'][p.i]; g.fillText(p.ch, p.x, p.y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); } q.n++;
+    for (const p of q.ch) { g.font = `900 ${(p.s * 1.07).toFixed(2)}px "M PLUS 2","Hiragino Sans","Yu Gothic UI",sans-serif`; const m = g.measureText(p.ch); g.fillStyle = ['#f00', '#0f0', '#00f'][p.i]; g.fillText(p.ch, p.x, p.y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); } q.n++;
   };
   useScene((o) => { const q = M.current; draw(o.dt); q.g = q.g.map((v, i) => v + ((hit === i ? 2 : hot === i ? 1.08 : 0.5) - v) * Math.min(1, o.dt * 11)); return { ...o, style: 'ink', colors: C, bright: 0.86, plain: [0.022, 0.022, 0.028], vp: [w / 2, h / 2], mask: { cv: q.cv, key: q.n, gain: q.g } }; });
   return html`<${Logo} /><${Nav} open=${open} />${MAIN.map((m, i) => html`<button key=${m.k} ...${it(i)} class=${`tw ${hot === i ? 'on' : ''}`} aria-label=${m.t} style=${box(i)}></button>`)}<p class="ts" key=${hot} style=${land ? `left:${(rx + 4).toFixed(0)}px;top:${(y0 + S * 0.05).toFixed(0)}px` : `left:${(ox + 2).toFixed(0)}px;top:${(h - bot + 44 + s2).toFixed(0)}px`}><b>${MAIN[hot].t}</b>${MAIN[hot].s}</p>`;
@@ -110,9 +111,14 @@ export const VIEWS = { line: Line, type: Type, slash: Slash, dial: Dial, silk: S
 export const countOf = (id) => (id === 'dial' ? MAIN.length + SUB.length : MAIN.length);
 
 /** ホームのデザインを選ぶ。押すと、すぐ後ろの画面が変わる。 */
+const Card = ({ on, name, text, img, pick }) => html`<button type="button" role="radio" aria-checked=${on ? 'true' : 'false'} class=${on ? 'on' : ''} onClick=${click(pick)}><i class="th" style=${`background-image:url(img/${img}.jpg)`}></i><span>${name}<small>${text}</small></span></button>`;
+/** 画面のデザインを選ぶ。rich=true は、ホームから結果までを作り込んだ一式(選ぶとホームも替わる)。 */
+export function SkinCards({ rich, cls = '' }) {
+  const st = useApp((s) => s.settings); return html`<div class=${'cards ' + cls} role="radiogroup" aria-label=${rich ? '画面のデザイン' : 'これまでの画面のデザイン'}>${Object.entries(SKINS).filter(([, v]) => !!v.rich === !!rich).map(([k, v]) => html`<${Card} key=${k} on=${st.skin === k && (!rich || st.homeUI === 'skin')} name=${v.name} text=${v.text} img=${'skin-' + k} pick=${() => setting(rich ? { skin: k, homeUI: 'skin' } : { skin: k, ...(SKINS[st.skin]?.rich && st.homeUI === 'skin' ? { homeUI: 'line' } : {}) })} />`)}</div>`;
+}
 export function HomePicker({ onClose, list }) {
-  const id = useApp((s) => s.settings.homeUI), B = html`<div class="cards hpick" role="radiogroup" aria-label="ホームのデザイン">${HOMES.map(([k, t, d]) => html`<button type="button" role="radio" key=${k} aria-checked=${id === k ? 'true' : 'false'} class=${id === k ? 'on' : ''} onClick=${click(() => setting({ homeUI: k }))}><i class="th" style=${`background-image:url(img/home-${k}.jpg)`}></i><span>${t}<small>${d}</small></span></button>`)}</div>`;
-  return list ? B : html`<${Sheet} title="ホームのデザイン" cls="half" onClose=${onClose}>${B}<p><${Btn} cls="sm" icon="gear" onClick=${() => go('settings', { tab: 'look' })}>ほかの画面のデザイン<//></p><//>`;
+  const id = useApp((s) => s.settings.homeUI), B = html`<div class="cards hpick" role="radiogroup" aria-label="ホームのデザイン">${HOMES.map(([k, t, d]) => html`<${Card} key=${k} on=${id === k} name=${t} text=${d} img=${'home-' + k} pick=${() => setting({ homeUI: k })} />`)}</div>`;
+  return list ? B : html`<${Sheet} title="画面のデザイン" cls="half" onClose=${onClose}><p class="hp1">ホームから曲選び、結果まで、画面ごと替わります。</p><${SkinCards} rich cls="hpick" /><h3 class="hp2">ホームだけ替える</h3>${B}<p><${Btn} cls="sm" icon="gear" onClick=${() => go('settings', { tab: 'look' })}>これまでのデザインと、色や背景の設定<//></p><//>`;
 }
 /** いつも見える、規約とプライバシーの入口。 */
 export const Legal = () => html`<button type="button" class="legal" onClick=${click(() => go('policy'))}>規約とプライバシー</button>`;

@@ -5,7 +5,8 @@ import { boot, get, home, songById, useApp } from './ui/store.js';
 import { Dialog, useWin } from './ui/kit.js';
 import { G, initGfx } from './ui/gfx.js';
 import { setNumFont } from './gfx/renderer.js';
-import { applySkin, skin, skinId } from './ui/skins.js';
+import { SKINS, applySkin, skin, skinId } from './ui/skins.js';
+import { Wipe } from './ui/arcade.js';
 import { paintOf, paintUrl } from './ui/paint.js';
 import { Home } from './ui/home.js';
 import { SelectScreen } from './ui/select.js';
@@ -15,17 +16,18 @@ import { CalibScreen, SettingsScreen } from './ui/settings.js';
 import { HelpScreen } from './ui/help.js';
 import { PolicyScreen } from './ui/policy.js';
 import { LibraryScreen, importFiles, importFromHash } from './ui/library.js';
+import { ScanScreen } from './ui/scan.js';
 import { EditorScreen } from './editor/editor.js';
 import { SpecListScreen, SpecScreen } from './spec/editor.js';
 
-const SCR = { home: Home, select: SelectScreen, play: PlayScreen, result: ResultScreen, settings: SettingsScreen, calib: CalibScreen, help: HelpScreen, policy: PolicyScreen, library: LibraryScreen, editor: EditorScreen, specs: SpecListScreen, spec: SpecScreen };
+const SCR = { home: Home, select: SelectScreen, play: PlayScreen, result: ResultScreen, settings: SettingsScreen, calib: CalibScreen, help: HelpScreen, policy: PolicyScreen, library: LibraryScreen, scan: ScanScreen, editor: EditorScreen, specs: SpecListScreen, spec: SpecScreen };
 
 function App() {
   const { route, toasts, dialog, ready } = useApp(), { w, h } = useWin(), lay = w < 900 && (h > w * 1.05 || h >= 560) ? 'port' : h < 560 ? 'land' : 'wide';
   const id = useApp(() => skinId()), sel = useApp((s) => s.sel?.song), last = useApp((s) => s.settings.last?.song), paint = useApp((s) => s.settings.paint), bgu = useApp(() => paintUrl(paintOf().bgEdit?.key)); useLayoutEffect(() => { if (!ready) return; applySkin(); setNumFont(`${skin().pre} %px ${skin().num}`); }, [ready, id, sel, last, paint, bgu]);
   if (!ready) return html`<div class="splash">OTOGRAPH</div>`;
   const S = SCR[route.name] || Home, low = (route.name === 'play' || route.name === 'editor') && (route.test?.song || songById(route.song))?.audio.type === 'youtube'; // YouTube のプレイヤーに、お知らせを重ねない
-  return html`<div id="ui" class=${lay}><${S} key=${route.k || route.name} route=${route} lay=${lay} /></div><div class=${'toasts' + (low ? ' low' : '')} role="status" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}</div>${dialog ? html`<${Dialog} key=${dialog.id} d=${dialog} />` : null}`;
+  return html`<div id="ui" class=${lay}><${S} key=${route.k || route.name} route=${route} lay=${lay} /></div>${SKINS[id].rich && !low && ['home', 'select', 'play', 'result'].includes(route.name) ? html`<${Wipe} key=${'w' + (route.k || route.name)} kind=${id} />` : null}<div class=${'toasts' + (low ? ' low' : '')} role="status" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}</div>${dialog ? html`<${Dialog} key=${dialog.id} d=${dialog} />` : null}`;
 }
 
 async function main() {

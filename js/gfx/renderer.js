@@ -6,8 +6,8 @@ import { flashAt } from '../game/segs.js';
 import { Atlas, Batch, padOf, Post, rgba, SH, SURF } from './gl.js';
 import { Background } from './background.js';
 
-export let NUM_FONT = 'italic 800 %px "Kanit","MPX","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif';
-const WEIGHT = { Kanit: 'italic 800', BarlowC: 'italic 800', Exo2: 'italic 700', SairaC: '900', Titil: '900', Oxanium: '800', Chakra: '700', Goldman: '700', Squada: '400', Marcellus: '400', BodoniM: '800', SM: '800', WD: '400' };
+export let NUM_FONT = 'italic 800 %px "Kanit","M PLUS 2","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif';
+const WEIGHT = { 'M PLUS 2': '800', Kanit: 'italic 800', BarlowC: 'italic 800', Exo2: 'italic 700', SairaC: '900', Titil: '900', Oxanium: '800', Chakra: '700', Goldman: '700', Squada: '400', Marcellus: '400', BodoniM: '800', SM: '800', WD: '400' };
 /** 仕様で選んだ書体。'auto' は画面のデザインに合わせる。%px を大きさに置き換えて使う。 */
 export const hudFont = (spec) => { const k = spec?.hud?.font; return WEIGHT[k] ? `${WEIGHT[k]} %px "${k}",${NUM_FONT.slice(NUM_FONT.indexOf('%px') + 4)}` : NUM_FONT; };
 /** 数字と判定の書体。画面のデザインと仕様で決まる。 */
@@ -233,8 +233,8 @@ export class Renderer {
     this.sudden = clamp(ch.val('sudden', 0, t) + (s.opts.sudden || 0), 0, 1); this.hidden = clamp(ch.val('hidden', 0, t) + (s.opts.hidden || 0), 0, 1);
     const shake = ch.val('fx.shake', 0, t), split = Math.max(0, ch.val('fx.split', 0, t)), inv = clamp(this.paper ? 1 - ch.val('fx.invert', 0, t) : ch.val('fx.invert', 0, t), 0, 1), flash = clamp(ch.val('fx.flash', 0, t) + (s.all?.segs.length > 1 && s.opts.motion !== false ? flashAt(s.all, t) : 0), 0, 1), dim = clamp(ch.val('fx.dim', 0, t), 0, 1);
     for (const x of L) x.stage.update(x.rt.chan, t, shake * (s.opts.motion === false ? 0 : 1));
-    const mo = s.opts.motion !== false, own = s.opts.bgScene === 'user' && s.opts.bgUser, scn = own ? 'image' : s.opts.bgScene && s.opts.bgScene !== 'auto' && s.opts.bgScene !== 'user' ? s.opts.bgScene : lk.bg;
-    const B = { style: scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: this.C, vp: this.vanish(st), img: own ? own.src : scn === 'image' ? lk.bgImg : s.jacket, pose: own || null, q, bright: (own ? 1 : lk.bright * 1.25) * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
+    const mo = s.opts.motion !== false, own = s.opts.bgScene === 'user' && s.opts.bgUser, scn = own ? 'image' : s.opts.bgScene && s.opts.bgScene !== 'auto' && s.opts.bgScene !== 'user' ? s.opts.bgScene : lk.bg, auto = !own && scn === 'gate' && scn === lk.bg && s.opts.bgScene !== 'gate' ? s.opts.autoBg : null;
+    const B = { style: auto ? auto.scene : scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: auto && lk.c1 === '#2f9bff' && lk.c2 === '#ff4f93' && !['c1', 'c2', 'c3'].some((k) => s.opts.colors?.[k]) ? auto.cols : this.C, vp: this.vanish(st), img: own ? own.src : scn === 'image' ? lk.bgImg : s.jacket, pose: own || null, q, bright: (own ? 1 : lk.bright * 1.25) * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
     const usePost = q >= 2 || (q >= 1 && split > 0.02);
     if (usePost) { this.post ||= new Post(gl); this.post.resize(this.cv.width, this.cv.height); this.post.bind(); } else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); }
     this.bg.blit(B);

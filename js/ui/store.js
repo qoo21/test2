@@ -12,7 +12,7 @@ export const DEF_SETTINGS = {
   judgeOffset: 0, audioOffset: 0, visualOffset: 0, youtubeOffset: 0,
   noteSize: 1, laneWidth: 1, judgeLine: 0, tilt: 1, lane: 1, bg: 1, mirror: false, random: 'none', sudden: 0, hidden: 0,
   fastSlow: true, showMs: false, combo: true, comboX: 0, comboY: 0, comboS: 1, judgeX: 0, judgeY: 0, judgeS: 1, markS: 1, sim: true, barline: true, score: true,
-  quality: 'auto', maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, skin: 'highway', homeUI: 'line', bgScene: 'auto', paint: { play: {}, edit: {}, bgPlay: null, bgEdit: null, sets: [] }, rules: null, lint: true, fullPC: false, last: null, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
+  quality: 'auto', maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, skin: 'volt', homeUI: 'skin', seenUI: 1, bgScene: 'auto', paint: { play: {}, edit: {}, bgPlay: null, bgEdit: null, sets: [] }, rules: null, lint: true, fullPC: false, last: null, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
   editor: { zoom: 1, snap: 4, wave: true, follow: true, se: true, preview: true }, seenHelp: {}, intro: true,
 };
 let st = { ready: false, route: { name: 'home' }, stack: [], settings: DEF_SETTINGS, songs: [], specs: presets().slice(), best: {}, sel: null, toasts: [], dialog: null, err: null };
@@ -59,7 +59,7 @@ export async function saveScore(song, chart, res) {
 // ---- 起動 ----
 export async function boot() {
   const [saved, songs, specs, scores] = await Promise.all([db.get('kv', 'settings'), db.all('songs'), db.all('specs'), db.all('scores')]);
-  const settings = { ...DEF_SETTINGS, ...(saved || {}), editor: { ...DEF_SETTINGS.editor, ...(saved?.editor || {}) } };
+  const settings = { ...DEF_SETTINGS, ...(saved || {}), editor: { ...DEF_SETTINGS.editor, ...(saved?.editor || {}) }, ...(saved && !saved.seenUI ? { seenUI: 0 } : {}) }; // seenUI=0: 前から使っている人に、増えたデザインを1度だけ見せる
   let built = []; try { const r = await fetch(new URL('../../data/songs.json', import.meta.url)); if (r.ok) built = (await r.json()).map((s) => ({ ...normSong(s), builtin: true })); } catch { /* 内蔵曲なしで続行 */ }
   const user = []; for (const s of songs) { try { user.push(normSong({ ...s, builtin: false })); } catch { /* 壊れた項目は飛ばす */ } }
   const us = []; for (const s of specs) { try { us.push(normSpec(s)); } catch { /* 同上 */ } }

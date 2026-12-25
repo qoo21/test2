@@ -96,7 +96,7 @@ export const CORES = [['none', 'なし'], ['line', '線'], ['ends', '両端の�
 export const BODIES = [['flat', '無地'], ['core', '中心が明るい'], ['edge', 'ふちが明るい'], ['flow', '光が流れる'], ['chev', '矢羽根が流れる'], ['wave', '波がからむ'], ['stripe', 'しま'], ['grid', '格子'], ['block', 'モザイク'], ['dots', '網点']];
 export const RELAY_LOOKS = [['diamond', 'ひし形'], ['bar', '横棒'], ['star', '星'], ['ring', '輪'], ['dot', '点'], ['none', 'なし']];
 /** 判定・コンボ・点数の書体。 */
-export const FONTS = [['auto', '画面のデザインに合わせる'], ['Kanit', '太い斜体'], ['BarlowC', '細長い斜体'], ['Exo2', '近未来の斜体'], ['SairaC', '細長い角'], ['Titil', '太い角丸'], ['Oxanium', '角ばった電子'], ['Chakra', '機材の表示'], ['Goldman', '横長の近未来'], ['Squada', '縦長の細字'], ['Marcellus', '碑文'], ['BodoniM', '細い飾り文字'], ['SM', '明朝'], ['WD', '細長いゴシック']];
+export const FONTS = [['auto', '画面のデザインに合わせる'], ['M PLUS 2', 'M PLUS 2(基本の書体)'], ['Kanit', '太い斜体'], ['BarlowC', '細長い斜体'], ['Exo2', '近未来の斜体'], ['SairaC', '細長い角'], ['Titil', '太い角丸'], ['Oxanium', '角ばった電子'], ['Chakra', '機材の表示'], ['Goldman', '横長の近未来'], ['Squada', '縦長の細字'], ['Marcellus', '碑文'], ['BodoniM', '細い飾り文字'], ['SM', '明朝'], ['WD', '細長いゴシック']];
 export const JUDGE_FX = [['pop', 'はずむ'], ['slide', '横から入る'], ['stamp', '押しつける'], ['split', '色がずれる'], ['glow', '光る'], ['outline', 'ふちどり']];
 
 export function normNote(n) {

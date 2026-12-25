@@ -14,6 +14,7 @@ import { ENV, back, get, replace, saveScore, setting, songById, specById, speedO
 import { Btn, Icon, Row, Slider, click, html, useEffect, useRef, useState, useWin } from './kit.js';
 import { G, clearClient, safeArea, setClient } from './gfx.js';
 import { userLook } from './paint.js';
+import { autoBg } from './skins.js';
 import { PlayOptions } from './select.js';
 import { consentYT, makeSource, stopPreview } from './music.js';
 import { attachAudio } from './library.js';
@@ -23,7 +24,7 @@ export function ytRect(w, h, sf, pos) {
   if (h > w * 1.05) { const ww = Math.min(w, Math.max(200, h * 0.34) * (16 / 9)), hh = Math.max(200, (ww * 9) / 16); return { x: (w - ww) / 2, y: sf.t, w: ww, h: hh }; }
   const hh = clamp(h * 0.36, 200, 330), ww = clamp((hh * 16) / 9, 200, Math.max(200, w * 0.3)), x = pos === 'right' ? w - sf.r - ww : sf.l; return { x, y: sf.t, w: ww, h: Math.min(hh, Math.max(200, (ww * 9) / 16)) };
 }
-export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], ...userLook(s), ...extra });
+export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], autoBg: autoBg(), ...userLook(s), ...extra });
 /** 途中で変わる仕様の、速さとキー。 */
 export const perSpec = (spec) => ({ speed: speedOf(spec), keys: get().settings.keys[spec.id] });
 let wake = null;
@@ -70,7 +71,7 @@ export function PlayScreen({ route }) {
       onState: (s) => { if (s === 'playing') { setNeedTap(false); setPhase('play'); } else if (s === 'waiting') setPhase('wait'); else if (s === 'paused') { setPhase('pause'); setOpt(false); } },
       onFail: (r) => { R.current.res = r; setPhase('fail'); }, onEnd: (r) => finish(r, mods),
     });
-    se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg); G.r.bg.image(se.jacket); if (o.bgUser) G.r.bg.image(o.bgUser.src); se.recording = !route.auto && !route.test && !route.practice && !rp;
+    se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg === 'gate' && o.autoBg ? o.autoBg.scene : spec.look.bg); G.r.bg.image(se.jacket); if (o.bgUser) G.r.bg.image(o.bgUser.src); se.recording = !route.auto && !route.test && !route.practice && !rp;
     const lay = () => { se.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: se.opts.laneWidth, judge: se.opts.judgeLine, tilt: se.opts.tilt }); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
     se.client = { frame: () => se.frame(), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
     return se;
@@ -92,6 +93,7 @@ export function PlayScreen({ route }) {
   const pu = () => { cancelAnimationFrame(hold.current); if (st.pauseMode === 'hold') setRing(0); };
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !get().dialog) { e.preventDefault(); if (opt) setOpt(false); else if (phase === 'pause') resume(); else if (phase === 'play' || phase === 'wait') pause(); else if (phase === 'error' || phase === 'load' || phase === 'ready' || phase === 'intro') back(); } else if ((phase === 'ready' || phase === 'intro') && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); phase === 'intro' ? learned() : begin(); } else if (phase === 'pause' && e.code === 'KeyR' && !e.ctrlKey) retry(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
   // 止めている間に設定を変えたら、その場で見せる
+  useEffect(() => { if (S.current) S.current.hud = !['load', 'go', 'ready', 'intro'].includes(phase); }, [phase]); // 曲名の札と点数が重ならないように
   useEffect(() => { const se = S.current; if (phase !== 'pause' || !se) return; se.setOpts(playOpts(st, spec)); se.lay(); if (st.bgScene === 'user' && se.opts.bgUser) G.r.bg.image(se.opts.bgUser.src); }, [st, phase]);
   const resume = async () => { await audio.unlock(); S.current.setOpts(playOpts(get().settings, spec)); S.current.lay(); S.current.resume(); };
   const retry = async () => { await audio.unlock(); const src = R.current.src; src.pause(); const se = build(); se.start(); };

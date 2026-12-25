@@ -5,7 +5,8 @@ import { audio } from '../audio/engine.js';
 import { jacketUrl } from '../gfx/jacket.js';
 import { G } from './gfx.js';
 import { preview, stopPreview } from './music.js';
-import { nowSong, skinId } from './skins.js';
+import { SKINS, nowSong, skinId } from './skins.js';
+import { RICH_HOME } from './arcade.js';
 import { HomePicker, Legal, MAIN, SUB, VIEWS, countOf, isWide } from './homes.js';
 
 const Subs = ({ open }) => html`<nav class="hnav" aria-label="その他">${SUB.map(([k, t, i]) => html`<${Btn} key=${k} icon=${i} onClick=${() => open([k])}>${t}<//>`)}</nav>`;
@@ -15,11 +16,11 @@ const flat = (w, h) => w > h * 1.05 && !(w < 900 && h >= 560);
 
 export function Home() {
   const { w, h } = useWin(), id = useApp(() => skinId()), ui = useApp((s) => (VIEWS[s.settings.homeUI] || s.settings.homeUI === 'skin' ? s.settings.homeUI : 'line')), song = useApp(() => nowSong()), [hot, setHot] = useState(0), [hit, setHit] = useState(-1), [pick, setPick] = useState(false), old = ui === 'skin', n = countOf(ui);
-  useEffect(() => { G.cover = false; if (song && audio.ready) preview(song); }, [song?.id]); useEffect(() => () => stopPreview(), []); useEffect(() => { setHot(0); }, [ui]);
+  useEffect(() => { G.cover = false; if (song && audio.ready) preview(song); }, [song?.id]); useEffect(() => () => stopPreview(), []); useEffect(() => { setHot(0); }, [ui]); useEffect(() => { if (!get().settings.seenUI) { setting({ seenUI: 1 }); setTimeout(() => get().route.name === 'home' && setPick(true), 900); } }, []);
   const open = (a) => { audio.unlock(); go(...a); }, press = (i) => () => { if (hit >= 0) return; audio.unlock(); audio.play('decide', 0, 0.5); setHot(i); setHit(i); setTimeout(() => go(...MAIN[i].go), get().settings.motion ? 190 : 0); };
   useEffect(() => { const k = (e) => { if (get().dialog || e.ctrlKey || e.metaKey) return; if (pick) { if (e.key === 'Escape') setPick(false); return; } const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key], v = { ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); audio.play('ui', 0, 0.35); setHot((x) => (old ? (x + (id === 'highway' ? d : -d) + 3) % 3 : (x + v + n) % n)); } else if ((e.key === 'Enter' || e.code === 'Space') && !/BUTTON|A/.test(e.target.tagName)) { e.preventDefault(); if (hot < 3) press(hot)(); else open([SUB[hot - 3][0]]); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
-  const V = old ? { highway: Highway, jacket: Cover, booth: Booth, atlas: Atlas }[id] : VIEWS[ui], it = (i) => ({ type: 'button', onClick: press(i), onPointerEnter: (e) => e.pointerType === 'mouse' && setHot(i), onFocus: () => setHot(i), 'data-k': MAIN[i].k }), at = Math.min(hot, n - 1);
-  return html`<main class=${`scr home ${old ? 'h-' + id : 'hm hm-' + ui} ${(old ? flat(w, h) : isWide(w, h)) ? 'yoko' : 'tate'}`}><${V} key=${ui} w=${w} h=${h} it=${it} hot=${at} hit=${hit} open=${open} press=${press} setHot=${setHot} song=${song} /><div class="hfoot"><button type="button" class="hpk" onClick=${click(() => setPick(!pick))}><${Icon} n="palette" s="16" />ホームのデザイン</button>${old && ENV.artifact ? html`<claude-share></claude-share>` : null}<${Legal} /></div>${pick ? html`<${HomePicker} onClose=${() => setPick(false)} />` : null}</main>`;
+  const rich = old && !!SKINS[id].rich, V = old ? { highway: Highway, jacket: Cover, booth: Booth, atlas: Atlas, ...RICH_HOME }[id] : VIEWS[ui], it = (i) => ({ type: 'button', onClick: press(i), onPointerEnter: (e) => e.pointerType === 'mouse' && setHot(i), onFocus: () => setHot(i), 'data-k': MAIN[i].k }), at = Math.min(hot, n - 1);
+  return html`<main class=${`scr home ${rich ? 'rh rh-' + id : old ? 'h-' + id : 'hm hm-' + ui} ${(old && !rich ? flat(w, h) : isWide(w, h)) ? 'yoko' + (rich && w < h * 1.32 ? ' sq' : '') : 'tate'}`}><${V} key=${ui} w=${w} h=${h} it=${it} hot=${at} hit=${hit} open=${open} press=${press} setHot=${setHot} song=${song} /><div class="hfoot"><button type="button" class="hpk" onClick=${click(() => setPick(!pick))}><${Icon} n="palette" s="16" />画面のデザイン</button>${old && ENV.artifact ? html`<claude-share></claude-share>` : null}<${Legal} /></div>${pick ? html`<${HomePicker} onClose=${() => setPick(false)} />` : null}</main>`;
 }
 
 /** レーン。画面上の高さを決めてから、傾いた面の上の位置へ直す。 */

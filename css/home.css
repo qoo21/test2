@@ -1,5 +1,5 @@
 /* 新しいホーム。背景は js/ui/homes.js が決める。どのデザインも、目立つものは1つだけにする。 */
-.hm{color:#fff;font:500 16px/1.5 "ZK",var(--jp)}
+.hm{color:#fff;font:500 16px/1.5 "M PLUS 2",var(--jp)}
 .hm button{font:inherit;color:inherit}
 .hm .hl{position:absolute;z-index:3;left:calc(clamp(18px,3.5vw,54px) + var(--sl));top:calc(clamp(18px,3.6vh,34px) + var(--st));font:900 clamp(21px,3.3vh,30px)/1 "Titil",var(--jp);letter-spacing:.01em}
 .hn{position:absolute;z-index:3;right:calc(clamp(8px,2.6vw,40px) + var(--sr));top:calc(clamp(6px,2vh,20px) + var(--st));display:flex;align-items:center}
@@ -16,7 +16,7 @@
 
 /* ライン */
 .lw{position:absolute;z-index:2;display:flex}
-.lw button{white-space:nowrap;font-weight:900;font-family:"ZKX",var(--jp);line-height:.9;letter-spacing:-.045em;opacity:.6;transition:font-size .24s cubic-bezier(.2,.9,.2,1),opacity .18s;will-change:transform}
+.lw button{white-space:nowrap;font-weight:900;font-family:"M PLUS 2",var(--jp);line-height:.9;letter-spacing:-.045em;opacity:.6;transition:font-size .24s cubic-bezier(.2,.9,.2,1),opacity .18s;will-change:transform}
 .lw .on{opacity:1}
 .yoko .lw{left:calc(clamp(18px,3.2vw,50px) + var(--sl));right:0;bottom:40%;align-items:flex-end}
 .yoko .lw button{margin-bottom:.085em}.yoko .lw .on{margin-bottom:.075em}
@@ -30,7 +30,7 @@
 
 /* タイポ */
 .tw{position:absolute;z-index:2}.tw:focus-visible{outline:none}
-.ts{position:absolute;z-index:3;margin:0;animation:hup .28s ease-out;font-size:clamp(14px,2vh,17px);max-width:15em;line-height:1.6}.ts b{display:block;font:900 clamp(22px,3.7vh,34px)/1.3 "ZKX",var(--jp)}
+.ts{position:absolute;z-index:3;margin:0;animation:hup .28s ease-out;font-size:clamp(14px,2vh,17px);max-width:15em;line-height:1.6}.ts b{display:block;font:900 clamp(22px,3.7vh,34px)/1.3 "M PLUS 2",var(--jp)}
 .tate .ts b{display:inline;font-size:17px;margin-right:12px}.tate .ts{max-width:none;font-size:14px}
 
 /* スラッシュ */
@@ -38,7 +38,7 @@
 .sl button{position:relative;flex:1 1 0;overflow:hidden;text-align:left;transition:flex-grow .34s cubic-bezier(.2,.9,.2,1)}
 .sl .in{position:absolute;filter:brightness(.52) saturate(.8);transition:filter .22s;display:block}.sl .art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .sl .on .in{filter:none}.sl .hit .in{filter:brightness(1.7)}
-.sl span{position:absolute;display:block;white-space:nowrap}.sl b{display:block;font:900 var(--z)/1.12 "MPX",var(--jp);letter-spacing:-.02em;transition:font-size .28s cubic-bezier(.2,.9,.2,1)}.sl small{display:block;font:700 16px/1.4 "ZK",var(--jp);opacity:0;transition:opacity .15s;height:0}.sl .on small{opacity:1;height:auto;margin-top:4px}
+.sl span{position:absolute;display:block;white-space:nowrap}.sl b{display:block;font:900 var(--z)/1.12 "M PLUS 2",var(--jp);letter-spacing:-.02em;transition:font-size .28s cubic-bezier(.2,.9,.2,1)}.sl small{display:block;font:700 16px/1.4 "M PLUS 2",var(--jp);opacity:0;transition:opacity .15s;height:0}.sl .on small{opacity:1;height:auto;margin-top:4px}
 .sl button::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,#000b,#0000 46%)}.sl span{z-index:1}
 .sl .mv{animation:falls 7s linear infinite}@keyframes falls{to{transform:translateY(400px)}}.sl .spn{transform-origin:200px 170px;animation:spn 60s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
 .yoko .sl{inset:0 -16vh;transform:skewX(-13deg)}.yoko .sl .on{flex-grow:2.35}.yoko .sl .in{inset:0 -26vh;transform:skewX(13deg)}
@@ -51,7 +51,7 @@
 /* ダイヤル */
 .dpad{position:absolute;inset:0;touch-action:none;cursor:grab}.dpad:active{cursor:grabbing}.dls{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 .dl{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;transform-origin:0 50%;white-space:nowrap;padding:.06em .1em}
-.hm .dl{font:700 clamp(26px,4.8vh,38px)/1.2 "ZK",var(--jp)}.hm .dl.big{font:900 min(18.5vh,11vw)/1.1 "ZKX",var(--jp);letter-spacing:-.04em}.tate.hm .dl.big{font-size:12.4vw}.dl:focus-visible{outline:none}.dl.on:focus-visible{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:.05em}
+.hm .dl{font:700 clamp(26px,4.8vh,38px)/1.2 "M PLUS 2",var(--jp)}.hm .dl.big{font:900 min(18.5vh,11vw)/1.1 "M PLUS 2",var(--jp);letter-spacing:-.04em}.tate.hm .dl.big{font-size:12.4vw}.dl:focus-visible{outline:none}.dl.on:focus-visible{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:.05em}
 .ds{position:absolute;z-index:3;margin:0;line-height:1.25;animation:hup .25s ease-out;font-weight:700;font-size:clamp(14px,2.2vh,18px)}
 .yoko.hm-dial .hs{right:calc(clamp(18px,3.4vw,52px) + var(--sr));bottom:calc(clamp(52px,9vh,80px) + var(--sb))}
 .tate .ds{font-size:14px;opacity:.9}.tate.hm-dial .hs{left:auto;right:20px;bottom:calc(74px + var(--sb));max-width:66vw}.hm-dial .hl{left:auto;right:calc(clamp(18px,3.5vw,54px) + var(--sr))}.hm-dial .hn,.tate.hm-dial .hn{top:calc(clamp(52px,9vh,84px) + var(--st));bottom:auto;left:auto;right:12px}.hm-dial .hfoot{justify-content:flex-end;gap:10px}
@@ -59,7 +59,7 @@
 /* シルク */
 .hm-silk::before{content:"";position:absolute;left:0;right:0;bottom:0;height:52%;background:linear-gradient(to top,#07070af0,#07070ac4 46%,#07070a00);pointer-events:none;z-index:1}.tate.hm-silk::before{height:74%;background:linear-gradient(to top,#07070af5 22%,#07070ac9 58%,#07070a00)}
 .hm-silk .hl{left:0;right:0;text-align:center;top:calc(clamp(30px,11vh,104px) + var(--st));font:400 clamp(22px,4.4vh,40px)/1 "Marcellus",serif;letter-spacing:.44em;text-indent:.44em}
-.kw{position:absolute;z-index:2;display:flex}.kw button{position:relative;text-align:center;opacity:.72;transition:opacity .2s;text-shadow:0 0 16px #000,0 0 5px #0009}.kw b{display:block;font:700 clamp(22px,4.1vh,36px)/1.3 "ZK",var(--jp);letter-spacing:.14em;text-indent:.14em;white-space:nowrap}.kw small{display:block;font-size:14px;opacity:0;transition:opacity .2s;white-space:nowrap}.kw .on{opacity:1}.kw .on small{opacity:.9}
+.kw{position:absolute;z-index:2;display:flex}.kw button{position:relative;text-align:center;opacity:.72;transition:opacity .2s;text-shadow:0 0 16px #000,0 0 5px #0009}.kw b{display:block;font:700 clamp(22px,4.1vh,36px)/1.3 "M PLUS 2",var(--jp);letter-spacing:.14em;text-indent:.14em;white-space:nowrap}.kw small{display:block;font-size:14px;opacity:0;transition:opacity .2s;white-space:nowrap}.kw .on{opacity:1}.kw .on small{opacity:.9}
 .kw button::after{content:"";position:absolute;left:50%;bottom:-10px;width:0;height:2px;background:#fff;transition:width .25s cubic-bezier(.2,.9,.2,1),left .25s cubic-bezier(.2,.9,.2,1)}.kw .on::after{left:0;width:100%}.kw .hit{filter:brightness(2)}
 .yoko .kw{left:0;right:0;bottom:calc(clamp(70px,17vh,150px) + var(--sb));justify-content:center;gap:clamp(30px,6.4vw,110px)}.yoko .kw small{position:absolute;left:50%;transform:translateX(-50%);top:calc(100% + 22px)}
 .yoko.hm-silk .hs{left:calc(clamp(18px,3.5vw,54px) + var(--sl));top:calc(clamp(18px,3vh,30px) + var(--st))}.yoko.hm-silk .hs img{width:44px;height:44px}.yoko.hm-silk .hs{max-width:min(420px,calc(100vw - 470px))}

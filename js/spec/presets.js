@@ -72,6 +72,20 @@ const RAW = [
     notes: ['tap', 'ex', 'slide', 'slideF', 'flick', 'trace', 'hold', 'mine', 'guide'].map((k) => nt(k)), events: ev(...STD),
   },
   {
+    id: 'std12x', name: 'スタンダード3D＋強調', note: '標準仕様に、黄色い強調ノーツと、緑・黄2色のスライドとガイド線を足したもの。画像から読み取った譜面はこの仕様になる。',
+    stage: { kind: 'plane', lanes: 12, snap: 1, div: 2, persp: 6 },
+    notes: [
+      nt('tap'), nt('ex', { id: 'crit', name: '強タップ', hint: '', best: false, w: 3, weight: 2 }),
+      nt('flick'), nt('flick', { id: 'flickC', name: '強フリック', weight: 2, se: 'ex', look: { surf: 'metal', color: '#ffd21f', color2: '#c26a00', core: 'ends' } }),
+      nt('trace', { look: { color: '#3be79a' } }), nt('trace', { id: 'traceC', name: '強なぞり', weight: 1, look: { color: '#ffd21f' } }),
+      nt('flick', { id: 'traceF', name: 'なぞりフリック', weight: 0.5, look: { h: 0.45, core: 'diamond', glow: 0.35 } }), nt('flick', { id: 'traceFC', name: '強なぞりフリック', weight: 1, look: { h: 0.45, core: 'diamond', glow: 0.35, color: '#ffd21f' } }),
+      nt('slide'), nt('slide', { id: 'slideC', name: '強スライド', weight: 2, tickWeight: 0.4, look: { color: '#ffd21f', body: { color: '#ffcf33', alpha: 0.5 } } }),
+      nt('trace', { id: 'endC', name: '強い終点', help: 'スライドの終わりだけを黄色くする', weight: 2, win: 2, se: 'ex', fx: 'pillar', look: { color: '#ffd21f', surf: 'metal', color2: '#c26a00', h: 1, core: 'ends', edge: 0.85, glow: 0.8 } }),
+      nt('guide', { name: 'ガイド(緑)', look: { color: '#37e59b', body: { alpha: 0.24 } } }), nt('guide', { id: 'guideY', name: 'ガイド(黄)', look: { color: '#ffc21f', body: { alpha: 0.24 } } }),
+    ],
+    events: ev(...STD),
+  },
+  {
     id: 'key4', name: '4キー', note: '縦に落ちる4レーン。キーボードでも親指2本でも遊べる。',
     stage: { kind: 'plane', lanes: 4, snap: 1, div: 1, persp: 0, width: 0.52, widthP: 0.94, ratio: 0.62, len: 1, judgeY: 0.84, noteH: 0.085, colors: ['#2fa8ff', '#ffffff', '#ffffff', '#2fa8ff'] },
     judge: { area: 0.35, pick: 'combo' },

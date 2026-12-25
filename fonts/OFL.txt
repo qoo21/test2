@@ -1,11 +1,11 @@
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
-Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-mincho)
 Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)
 Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
 Copyright 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)
 Copyright 2018 The Goldman Project Authors (https://github.com/magictype/goldman)
 Copyright 2020 The Kanit Project Authors (https://github.com/cadsondemak/kanit)
 Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names "Marcellus"
+Copyright 2021 The M+ FONTS Project Authors (https://github.com/coz-m/MPLUS_FONTS)
 Copyright 2016 The M+ Project Authors.
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
 Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved font name "Saira".
@@ -13,7 +13,6 @@ Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/
 Copyright (c) 2011, Admix Designs (http://www.admixdesigns.com/), with Reserved Font Names "Squada" and "Squada One"
 Copyright (c) 2009-2011 by Accademia di Belle Arti di Urbino and students of MA course of Visual design. Some rights reserved.
 Copyright 2025 The WDXL Lubrifont Project Authors (https://github.com/NightFurySL2001/WD-XL-font) Copyright 2018-2020 The ZCOOL QingKe HuangYou Project Authors (https://www.github.com/googlefonts/zcool-qingke-huangyou)
-Copyright 2022 The Zen Kaku Gothic Project Authors (https://github.com/googlefonts/zen-kakugothic)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

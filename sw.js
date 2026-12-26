@@ -1,6 +1,6 @@
 // オフラインでも遊べるように、自分のページのファイルだけを端末に置く。YouTube などの外部には触らない。
-const V = 'otograph-v4';
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(['./', './index.html', './css/app.css', './css/editor.css', './css/skins.css', './css/home.css', './css/arcade.css', './css/scan.css', './css/fonts.css', './js/vendor/codemirror.js', './manifest.webmanifest']).catch(() => {})).then(() => self.skipWaiting())); });
+const V = 'otograph-v5';
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(['./', './index.html', './css/app.css', './css/editor.css', './css/skins.css', './css/home.css', './css/arcade.css', './css/abyss.css', './css/scan.css', './css/fonts.css', './js/vendor/codemirror.js', './manifest.webmanifest']).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('otograph-') && x !== V).map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || e.request.headers.has('range')) return;
